@@ -14,6 +14,9 @@ pub const BASE_CELL_HEIGHT: f32 = 14.0;
 pub const DEFAULT_TEXT_SIZE: usize = 1;
 /// Narrowest text column `column_width` accepts.
 pub const MIN_COLUMN_WIDTH: usize = 20;
+pub const DEFAULT_AUTOSAVE_SECONDS: u64 = 30;
+pub const MIN_AUTOSAVE_SECONDS: i64 = 5;
+pub const MAX_AUTOSAVE_SECONDS: i64 = 3600;
 
 /// Cell height in logical pixels for a text size index.
 pub fn cell_height(index: usize) -> u32 {
@@ -66,6 +69,10 @@ pub struct Settings {
     /// window (less the one-cell margins).
     pub column_width: Option<usize>,
     pub font: FontChoice,
+    /// Save to the file after this long with unsaved changes.
+    pub autosave_seconds: u64,
+    /// Show the status bar when the app starts.
+    pub status_bar: bool,
 }
 
 impl Default for Settings {
@@ -74,6 +81,8 @@ impl Default for Settings {
             text_size: DEFAULT_TEXT_SIZE,
             column_width: None,
             font: FontChoice::default(),
+            autosave_seconds: DEFAULT_AUTOSAVE_SECONDS,
+            status_bar: false,
         }
     }
 }
@@ -136,6 +145,22 @@ pub fn load(text: Option<&str>) -> (Settings, ConfigFile, Option<String>) {
             _ => problems.push("column_width should be \"full\" or a number from 20 up".into()),
         }
     }
+    if let Some(v) = table.get("autosave_seconds") {
+        match v.as_integer() {
+            Some(n) if (MIN_AUTOSAVE_SECONDS..=MAX_AUTOSAVE_SECONDS).contains(&n) => {
+                settings.autosave_seconds = n as u64
+            }
+            _ => problems.push(format!(
+                "autosave_seconds should be a whole number from {MIN_AUTOSAVE_SECONDS} to {MAX_AUTOSAVE_SECONDS}"
+            )),
+        }
+    }
+    if let Some(v) = table.get("status_bar") {
+        match v.as_bool() {
+            Some(b) => settings.status_bar = b,
+            None => problems.push("status_bar should be true or false".into()),
+        }
+    }
     if let Some(v) = table.get("font") {
         match v.as_str().and_then(FontChoice::from_name) {
             Some(f) => settings.font = f,
@@ -184,6 +209,11 @@ impl ConfigFile {
         };
         table.insert("column_width".into(), width);
         table.insert("font".into(), Value::String(settings.font.name().into()));
+        table.insert(
+            "autosave_seconds".into(),
+            Value::Integer(settings.autosave_seconds as i64),
+        );
+        table.insert("status_bar".into(), Value::Boolean(settings.status_bar));
         self.broken = false;
         toml::to_string(table).unwrap_or_default()
     }

@@ -108,6 +108,19 @@ impl Grid {
         x
     }
 
+    /// Blank a whole row.
+    pub fn clear_row(&mut self, row: usize) {
+        if row >= self.rows {
+            return;
+        }
+        let blank = Cell {
+            width: 1,
+            ..Cell::default()
+        };
+        let start = row * self.cols;
+        self.cells[start..start + self.cols].fill(blank);
+    }
+
     /// The grid as plain text, one line per row with trailing spaces removed.
     /// Used by tests.
     pub fn to_text(&self) -> String {

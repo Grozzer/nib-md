@@ -1,6 +1,7 @@
 // No console window for release builds on Windows.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod clock;
 mod config;
 mod keys;
 mod render;
@@ -11,19 +12,30 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
 
+use nib_core::disk::{ReadOnlyDisk, RealDisk};
+use nib_core::time::Now;
 use nib_core::{APP_NAME, App, Effect, Input};
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, Ime, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::event::{ElementState, Ime, StartCause, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::ModifiersState;
 use winit::window::{Fullscreen, Window, WindowId};
 
+use crate::clock::Clock;
 use crate::keys::Mods;
 use crate::render::{FontFace, Painter};
 use crate::theme::Theme;
 
 const DEFAULT_WINDOW: (f64, f64) = (800.0, 480.0);
+
+/// Events from other threads.
+#[derive(Debug, Clone, Copy)]
+enum UserEvent {
+    /// The folder watcher saw a change to the open file.
+    FileChanged,
+}
 
 struct Args {
     path: Option<PathBuf>,
@@ -68,25 +80,10 @@ fn parse_args() -> Result<Args, lexopt::Error> {
     Ok(args)
 }
 
-/// Load the file named on the command line into the app. A path that does not
-/// exist yet opens as an empty document with that name.
-fn open_path(app: &mut App, path: Option<&Path>) -> Result<(), String> {
-    let Some(path) = path else {
-        return Ok(());
-    };
-    if path.is_dir() {
-        return Err(format!(
-            "{} is a folder; opening folders is not built yet.",
-            path.display()
-        ));
-    }
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(e) => return Err(format!("Could not open {}: {e}", path.display())),
-    };
-    app.open_bytes(Some(path.to_path_buf()), &bytes);
-    Ok(())
+/// Where recovery copies go: local (not roaming) app data, never the user's
+/// folders.
+fn recovery_dir() -> Option<PathBuf> {
+    directories::ProjectDirs::from("", "", APP_NAME).map(|d| d.data_local_dir().join("recovery"))
 }
 
 fn main() -> ExitCode {
@@ -97,12 +94,20 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut app = App::new();
-    if let Err(e) = open_path(&mut app, args.path.as_deref()) {
-        eprintln!("{APP_NAME}: {e}");
+    if let Some(p) = &args.path
+        && p.is_dir()
+    {
+        eprintln!(
+            "{APP_NAME}: {} is a folder; opening folders is not built yet.",
+            p.display()
+        );
         return ExitCode::FAILURE;
     }
     if let Some(out) = &args.snapshot {
+        // Snapshots never write anything and use default settings, so they
+        // look the same on every machine.
+        let mut app = App::new(Box::new(ReadOnlyDisk), None);
+        app.open(args.path.clone(), Now::at(0));
         return match snapshot(app, out, args.size, &args.keys) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
@@ -111,10 +116,11 @@ fn main() -> ExitCode {
             }
         };
     }
-    // Snapshots use default settings so they look the same on every machine.
-    let config = config::read();
-    app.load_config(config.as_deref());
-    match run_window(app) {
+    let clock = Clock::new();
+    let mut app = App::new(Box::new(RealDisk), recovery_dir());
+    app.load_config(config::read().as_deref());
+    let pending = app.open(args.path.clone(), clock.now());
+    match run_window(app, clock, pending) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("{APP_NAME}: {e}");
@@ -125,15 +131,16 @@ fn main() -> ExitCode {
 
 /// Render to a PNG without opening a window, at a display scale of 1.
 fn snapshot(mut app: App, out: &Path, (w, h): (u32, u32), keys: &str) -> Result<(), String> {
+    let now = Now::at(0);
     let mut painter = Painter::new(FontFace::departure_mono(), app.text_size());
     let (cols, rows) = painter.grid_size(w, h);
-    app.handle(Input::Resize { cols, rows });
+    app.handle(Input::Resize { cols, rows }, now);
     for input in nib_core::parse_keys(keys)? {
-        for effect in app.handle(input) {
+        for effect in app.handle(input, now) {
             if let Effect::SetTextSize(px) = effect {
                 painter.set_cell_height(px);
                 let (cols, rows) = painter.grid_size(w, h);
-                app.handle(Input::Resize { cols, rows });
+                app.handle(Input::Resize { cols, rows }, now);
             }
         }
     }
@@ -154,13 +161,19 @@ fn snapshot(mut app: App, out: &Path, (w, h): (u32, u32), keys: &str) -> Result<
         .map_err(|e| format!("{}: {e}", out.display()))
 }
 
-fn run_window(app: App) -> Result<(), String> {
-    let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
+fn run_window(app: App, clock: Clock, pending: Vec<Effect>) -> Result<(), String> {
+    let event_loop = EventLoop::<UserEvent>::with_user_event()
+        .build()
+        .map_err(|e| e.to_string())?;
     // Sleep until something happens: no redraws or timers while idle.
     event_loop.set_control_flow(ControlFlow::Wait);
     let painter = Painter::new(FontFace::new(app.font()), app.text_size());
     let mut gui = Gui {
         app,
+        clock,
+        proxy: event_loop.create_proxy(),
+        watcher: None,
+        pending,
         painter,
         theme: theme::SAND,
         window: None,
@@ -178,6 +191,11 @@ type Surface = softbuffer::Surface<Rc<Window>, Rc<Window>>;
 
 struct Gui {
     app: App,
+    clock: Clock,
+    proxy: EventLoopProxy<UserEvent>,
+    watcher: Option<RecommendedWatcher>,
+    /// Effects from before the window existed.
+    pending: Vec<Effect>,
     painter: Painter,
     theme: Theme,
     window: Option<Rc<Window>>,
@@ -202,46 +220,83 @@ impl Gui {
         let grid = self.painter.grid_size(size.width, size.height);
         if grid != self.grid {
             self.grid = grid;
-            self.app.handle(Input::Resize {
-                cols: grid.0,
-                rows: grid.1,
-            });
+            let now = self.clock.now();
+            self.app.handle(
+                Input::Resize {
+                    cols: grid.0,
+                    rows: grid.1,
+                },
+                now,
+            );
         }
     }
 
     fn send(&mut self, input: Input, event_loop: &ActiveEventLoop) {
-        let effects = self.app.handle(input);
+        let effects = self.app.handle(input, self.clock.now());
         self.apply(effects, event_loop);
     }
 
-    fn apply(&mut self, effects: Vec<Effect>, event_loop: &ActiveEventLoop) {
-        let Some(window) = self.window.clone() else {
+    /// Watch the folder holding `path` (not following links), reporting
+    /// changes to that one file.
+    fn watch(&mut self, path: Option<PathBuf>) {
+        self.watcher = None;
+        let Some(path) = path else { return };
+        let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) else {
             return;
         };
+        let name = path.file_name().map(|n| n.to_os_string());
+        let proxy = self.proxy.clone();
+        let handler = move |res: notify::Result<notify::Event>| {
+            if let Ok(ev) = res
+                && ev.paths.iter().any(|p| p.file_name() == name.as_deref())
+            {
+                let _ = proxy.send_event(UserEvent::FileChanged);
+            }
+        };
+        match notify::recommended_watcher(handler) {
+            Ok(mut w) => {
+                if w.watch(dir, RecursiveMode::NonRecursive).is_ok() {
+                    self.watcher = Some(w);
+                }
+            }
+            Err(e) => eprintln!("{APP_NAME}: not watching for changes: {e}"),
+        }
+    }
+
+    fn apply(&mut self, effects: Vec<Effect>, event_loop: &ActiveEventLoop) {
         for effect in effects {
             match effect {
-                Effect::Redraw => window.request_redraw(),
                 Effect::Quit => event_loop.exit(),
-                Effect::SetTitle(t) => window.set_title(&t),
-                Effect::ToggleFullscreen => {
-                    let fs = window
-                        .fullscreen()
-                        .is_none()
-                        .then_some(Fullscreen::Borderless(None));
-                    window.set_fullscreen(fs);
-                }
-                Effect::SetTextSize(_) => {
-                    let h = self.cell_height(&window);
-                    self.painter.set_cell_height(h);
-                    self.sync_grid();
-                    window.request_redraw();
-                }
+                Effect::WatchFile(p) => self.watch(p),
                 Effect::WriteConfig {
                     text,
                     keep_broken_copy,
                 } => {
                     if let Err(e) = config::write(&text, keep_broken_copy) {
                         eprintln!("{APP_NAME}: could not save settings: {e}");
+                    }
+                }
+                window_effect => {
+                    let Some(window) = self.window.clone() else {
+                        continue;
+                    };
+                    match window_effect {
+                        Effect::Redraw => window.request_redraw(),
+                        Effect::SetTitle(t) => window.set_title(&t),
+                        Effect::ToggleFullscreen => {
+                            let fs = window
+                                .fullscreen()
+                                .is_none()
+                                .then_some(Fullscreen::Borderless(None));
+                            window.set_fullscreen(fs);
+                        }
+                        Effect::SetTextSize(_) => {
+                            let h = self.cell_height(&window);
+                            self.painter.set_cell_height(h);
+                            self.sync_grid();
+                            window.request_redraw();
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -269,7 +324,7 @@ impl Gui {
     }
 }
 
-impl ApplicationHandler for Gui {
+impl ApplicationHandler<UserEvent> for Gui {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
             return;
@@ -292,6 +347,8 @@ impl ApplicationHandler for Gui {
                 self.window = Some(window.clone());
                 self.surface = Some(surface);
                 self.sync_grid();
+                let pending = std::mem::take(&mut self.pending);
+                self.apply(pending, event_loop);
                 window.request_redraw();
             }
             Err(e) => {
@@ -301,9 +358,32 @@ impl ApplicationHandler for Gui {
         }
     }
 
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
+        match event {
+            UserEvent::FileChanged => self.send(Input::FileChanged, event_loop),
+        }
+    }
+
+    fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
+        if let StartCause::ResumeTimeReached { .. } = cause {
+            self.send(Input::Tick, event_loop);
+        }
+    }
+
+    /// Sleep until the app's next deadline (autosave, recovery copy, clock),
+    /// or until an event if it has none.
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let flow = match self.app.next_deadline() {
+            Some(ms) => ControlFlow::WaitUntil(self.clock.instant(ms)),
+            None => ControlFlow::Wait,
+        };
+        event_loop.set_control_flow(flow);
+    }
+
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => self.send(Input::CloseRequested, event_loop),
+            WindowEvent::Focused(focused) => self.send(Input::Focus(focused), event_loop),
             WindowEvent::Resized(_) => {
                 self.sync_grid();
                 if let Some(w) = &self.window {

@@ -213,8 +213,8 @@ This section matters most. Write its tests before its code.
 4. **Write in place,** then flush. Do not use temp-file-and-rename in the project folder, because it causes sync churn. The recovery copy covers a crash part-way through, so it must be complete and flushed first. Delete it only after the save succeeds.
 5. **If a save fails** (locked, offline, read-only, disk full), keep the text and the recovery copy, show `Not saved`, and retry with increasing delays. If quitting would leave text unsaved, ask first.
 6. **If the file changed outside the app:**
-   - No unsaved changes here: reload quietly and keep the cursor as close as possible.
-   - Unsaved changes here: pause autosave and offer "Keep both" (default), "Use mine" or "Use the other version". "Keep both" saves this version as `name (conflict 2026-12-21 1744).md` and loads the other.
+   - No unsaved changes here: reload quietly, keep the cursor as close as possible, and show a one-line note ("Reloaded: the file was changed outside Nib.").
+   - Unsaved changes here: pause autosave and ask, offering "Save mine as a new copy and load the latest" (default), "Load the latest version" or "Save over it with mine". The first saves this version as `name (conflict 2026-12-21 1744).md` next to the file (no dialog; a number is added if that name is taken) and loads the other. "Load the latest version" keeps this version aside in the recovery folder rather than discarding it. Esc leaves the question open: autosave stays paused, `Not saved` shows, and Ctrl+S asks again.
    - File deleted elsewhere: keep the text open and ask whether to save it again.
 7. **On start or on opening a file,** if a recovery copy differs from the file, offer to restore it. Show when it was written.
 

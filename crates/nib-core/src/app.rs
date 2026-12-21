@@ -4,12 +4,19 @@ use std::path::{Path, PathBuf};
 
 use crate::APP_NAME;
 use crate::config::{self, ConfigFile, Settings};
-use crate::editor::{Editor, Motion};
+use crate::disk::Disk;
+use crate::document::{DiskChange, Document, Io, SaveResult, SaveState};
+use crate::editor::Motion;
 use crate::grid::{Grid, Style};
 use crate::input::{Effect, Input, Key, KeyPress};
+use crate::recovery::{RecoveryCopy, RecoveryDir};
+use crate::time::Now;
 
 /// Files larger than this open with a warning.
 pub const LARGE_FILE_BYTES: usize = 5 * 1024 * 1024;
+/// Wait this long after a change in the file's folder before looking, so a
+/// burst of events (an editor's delete-and-rename save) is seen as one.
+pub const FILE_CHECK_DELAY_MS: u64 = 300;
 
 /// Placement of the text area inside the grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,89 +42,184 @@ pub fn text_area(cols: usize, rows: usize, limit: usize) -> TextArea {
     }
 }
 
-#[derive(Debug, Clone, Default)]
-struct DocInfo {
-    path: Option<PathBuf>,
-    /// The file started with a UTF-8 byte order mark (kept out of the buffer).
-    bom: bool,
-    read_only: bool,
+/// A question that must be answered before carrying on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PromptKind {
+    /// The file changed elsewhere while there are unsaved changes here.
+    Conflict { other: Vec<u8> },
+    /// The file was deleted elsewhere.
+    Deleted,
+    /// A recovery copy differs from the file.
+    Restore { copy: RecoveryCopy },
+    /// Quitting would leave changes unsaved.
+    QuitUnsaved,
+}
+
+/// The answers a prompt can have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Choice {
+    KeepBoth,
+    LoadLatest,
+    SaveOverWithMine,
+    SaveAgain,
+    KeepOpenUnsaved,
+    Restore,
+    OpenFileAsItIs,
+    KeepWriting,
+    QuitAnyway,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Prompt {
+    pub kind: PromptKind,
+    pub message: Vec<String>,
+    pub options: Vec<(Choice, &'static str)>,
+    pub selected: usize,
+    /// What Esc means.
+    pub cancel: Choice,
 }
 
 pub struct App {
-    editor: Editor,
-    doc: DocInfo,
+    doc: Document,
+    disk: Box<dyn Disk>,
+    recovery: Option<RecoveryDir>,
+    now: Now,
     cols: usize,
     rows: usize,
     settings: Settings,
     config: ConfigFile,
+    show_status: bool,
+    prompt: Option<Prompt>,
+    /// Look at the file on disk at this time (after a change notification).
+    check_at: Option<u64>,
+    /// Word count and the editor version it was counted at.
+    words: (u64, usize),
     /// One-line message shown at the bottom until the next key.
     notice: Option<String>,
 }
 
-impl Default for App {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl App {
-    pub fn new() -> Self {
+    /// `recovery` is the folder for recovery copies (in local app data), or
+    /// `None` to keep none (snapshots).
+    pub fn new(disk: Box<dyn Disk>, recovery: Option<PathBuf>) -> Self {
         App {
-            editor: Editor::new(""),
-            doc: DocInfo::default(),
+            doc: Document::untitled(),
+            disk,
+            recovery: recovery.map(RecoveryDir::new),
+            now: Now::default(),
             cols: 80,
             rows: 24,
             settings: Settings::default(),
             config: ConfigFile::default(),
+            show_status: false,
+            prompt: None,
+            check_at: None,
+            words: (u64::MAX, 0),
             notice: None,
         }
     }
 
-    /// Open file contents. Text that is not valid UTF-8 opens read-only.
-    pub fn open_bytes(&mut self, path: Option<PathBuf>, bytes: &[u8]) {
-        let (bom, body) = match bytes.strip_prefix(b"\xEF\xBB\xBF") {
-            Some(rest) => (true, rest),
-            None => (false, bytes),
+    /// Open a file (or, with `None`, an empty untitled text). If a recovery copy
+    /// differs from the file, ask whether to restore it.
+    pub fn open(&mut self, path: Option<PathBuf>, now: Now) -> Vec<Effect> {
+        self.now = now;
+        self.doc = match path {
+            None => Document::untitled(),
+            Some(p) => match Document::open(self.disk.as_mut(), p) {
+                Ok(d) => d,
+                Err(msg) => {
+                    self.notice = Some(msg);
+                    Document::untitled()
+                }
+            },
         };
-        let (text, read_only) = match std::str::from_utf8(body) {
-            Ok(t) => (t.to_string(), false),
-            Err(_) => (String::from_utf8_lossy(body).into_owned(), true),
-        };
-        let notice = if read_only {
-            Some("This file is not UTF-8 text, so it is open read-only.".into())
-        } else if bytes.len() > LARGE_FILE_BYTES {
-            Some("This file is over 5 MB and may be slow to edit.".into())
-        } else {
-            None
-        };
-        if notice.is_some() {
-            self.notice = notice;
+        if self.doc.is_read_only() {
+            self.notice = Some("This file is not UTF-8 text, so it is open read-only.".into());
+        } else if self.doc.disk_len() > LARGE_FILE_BYTES {
+            self.notice = Some("This file is over 5 MB and may be slow to edit.".into());
         }
-        self.editor = Editor::new(&text);
-        self.doc = DocInfo {
-            path,
-            bom,
-            read_only,
+        self.prompt = None;
+        self.check_at = None;
+        self.offer_recovery();
+        self.layout();
+        vec![
+            Effect::SetTitle(self.title()),
+            Effect::WatchFile(self.doc.path().map(Path::to_path_buf)),
+            Effect::Redraw,
+        ]
+    }
+
+    fn offer_recovery(&mut self) {
+        let Some(rec) = &self.recovery else { return };
+        if self.doc.is_read_only() {
+            return;
+        }
+        let path = self.doc.path().map(Path::to_path_buf);
+        let Some(copy) = rec.read(self.disk.as_mut(), path.as_deref()) else {
+            return;
         };
+        if copy.bytes == self.doc.disk_bytes() {
+            // Nothing the file does not already have.
+            let _ = rec.remove(self.disk.as_mut(), path.as_deref());
+            return;
+        }
+        let name = self.doc_name();
+        self.prompt = Some(Prompt {
+            message: vec![
+                format!("A recovery copy of {name} from {} has text", copy.written),
+                "that is not in the file. It may be from a crash or a".into(),
+                "save that failed.".into(),
+            ],
+            kind: PromptKind::Restore { copy },
+            options: vec![
+                (Choice::Restore, "Restore the recovery copy"),
+                (
+                    Choice::OpenFileAsItIs,
+                    "Open the file as it is (the copy is kept aside)",
+                ),
+            ],
+            selected: 0,
+            cancel: Choice::OpenFileAsItIs,
+        });
+    }
+
+    /// Apply settings from the text of `config.toml` (`None` if there is none).
+    pub fn load_config(&mut self, text: Option<&str>) {
+        let (settings, file, problem) = config::load(text);
+        self.settings = settings;
+        self.config = file;
+        self.show_status = settings.status_bar;
+        if problem.is_some() {
+            self.notice = problem;
+        }
         self.layout();
     }
 
-    /// The whole text, as it would be written (with the BOM if it had one).
-    pub fn text(&self) -> String {
-        let mut s = String::new();
-        if self.doc.bom {
-            s.push('\u{FEFF}');
-        }
-        s.push_str(&self.editor.text());
-        s
+    // ----- read access -----
+
+    pub fn editor(&self) -> &crate::editor::Editor {
+        &self.doc.editor
     }
 
-    pub fn editor(&self) -> &Editor {
-        &self.editor
+    pub fn document(&self) -> &Document {
+        &self.doc
     }
 
     pub fn path(&self) -> Option<&Path> {
-        self.doc.path.as_deref()
+        self.doc.path()
+    }
+
+    /// The whole text as it would be written (with the BOM if it had one).
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.doc.bytes()).into_owned()
+    }
+
+    pub fn save_state(&self) -> SaveState {
+        self.doc.save_state()
+    }
+
+    pub fn prompt(&self) -> Option<&Prompt> {
+        self.prompt.as_ref()
     }
 
     pub fn font(&self) -> config::FontChoice {
@@ -130,49 +232,328 @@ impl App {
     }
 
     pub fn title(&self) -> String {
-        match self.doc.path.as_deref().and_then(Path::file_stem) {
+        match self.doc.path().and_then(Path::file_stem) {
             Some(name) => format!("{} - {APP_NAME}", name.to_string_lossy()),
             None => APP_NAME.to_string(),
         }
     }
 
-    fn layout(&mut self) {
-        let area = text_area(self.cols, self.rows, self.column_limit());
-        self.editor.set_size(area.width, area.height);
+    fn doc_name(&self) -> String {
+        match self.doc.path().and_then(Path::file_name) {
+            Some(n) => n.to_string_lossy().into_owned(),
+            None => "Untitled".into(),
+        }
     }
 
-    pub fn handle(&mut self, input: Input) -> Vec<Effect> {
-        match input {
+    fn autosave_ms(&self) -> u64 {
+        self.settings.autosave_seconds * 1000
+    }
+
+    /// When the app next needs an [`Input::Tick`], if ever. Nothing is pending
+    /// while idle, so the app uses no CPU.
+    pub fn next_deadline(&self) -> Option<u64> {
+        let mut next = self.doc.next_deadline(self.autosave_ms());
+        let mut consider = |t: u64| next = Some(next.map_or(t, |n| n.min(t)));
+        if let Some(t) = self.check_at {
+            consider(t);
+        }
+        if self.show_status {
+            // Keep the clock right: wake at the next minute.
+            let s = self.now.local.second as u64;
+            consider(self.now.ms + (60 - s.min(59)) * 1000);
+        }
+        next
+    }
+
+    fn layout(&mut self) {
+        let area = text_area(self.cols, self.rows, self.column_limit());
+        self.doc.editor.set_size(area.width, area.height);
+    }
+
+    /// Widest the text column may be: the setting, or the whole window.
+    fn column_limit(&self) -> usize {
+        self.settings.column_width.unwrap_or(usize::MAX)
+    }
+
+    fn io(&mut self) -> (&mut Document, Io<'_>) {
+        (
+            &mut self.doc,
+            Io {
+                disk: self.disk.as_mut(),
+                recovery: self.recovery.as_ref(),
+                now: self.now,
+            },
+        )
+    }
+
+    // ----- input -----
+
+    pub fn handle(&mut self, input: Input, now: Now) -> Vec<Effect> {
+        self.now = now;
+        let mut effects = match input {
             Input::Resize { cols, rows } => {
                 if (cols, rows) != (self.cols, self.rows) {
                     self.cols = cols;
                     self.rows = rows;
                     self.layout();
                 }
-                vec![Effect::Redraw]
+                Vec::new()
             }
             Input::Text(s) => {
                 self.notice = None;
-                if self.doc.read_only {
-                    self.notice = Some("Read-only: this file is not UTF-8 text.".into());
-                } else {
-                    self.editor.insert(&s);
+                if self.prompt.is_none() {
+                    if self.doc.is_read_only() {
+                        self.notice = Some("Read-only: this file is not UTF-8 text.".into());
+                    } else {
+                        self.doc.editor.insert(&s);
+                    }
                 }
-                vec![Effect::Redraw]
+                Vec::new()
             }
             Input::Key(k) => {
                 self.notice = None;
-                let mut effects = self.key(k);
-                effects.push(Effect::Redraw);
-                effects
+                if self.prompt.is_some() {
+                    self.prompt_key(k)
+                } else {
+                    self.key(k)
+                }
             }
+            Input::Tick => Vec::new(),
+            Input::Focus(false) if self.prompt.is_none() => {
+                // Save when the user switches away.
+                let r = self.save_now();
+                self.after_save(r, false)
+            }
+            Input::Focus(false) => Vec::new(),
+            Input::Focus(true) => {
+                self.check_at = Some(now.ms);
+                Vec::new()
+            }
+            Input::FileChanged => {
+                self.check_at = Some(now.ms + FILE_CHECK_DELAY_MS);
+                Vec::new()
+            }
+            Input::CloseRequested => self.quit(),
+        };
+        effects.extend(self.run_timers());
+        self.count_words();
+        effects.push(Effect::Redraw);
+        effects
+    }
+
+    /// Recovery copies, autosave and delayed disk checks.
+    fn run_timers(&mut self) -> Vec<Effect> {
+        let mut effects = Vec::new();
+        let autosave_ms = self.autosave_ms();
+        let (doc, mut io) = self.io();
+        doc.note_edits(io.now);
+        if let Some(r) = doc.tick(&mut io, autosave_ms) {
+            effects.extend(self.after_save(r, false));
         }
+        if self.check_at.is_some_and(|t| self.now.ms >= t) {
+            self.check_at = None;
+            effects.extend(self.check_disk());
+        }
+        effects
+    }
+
+    /// React to the file changing (or vanishing) elsewhere.
+    fn check_disk(&mut self) -> Vec<Effect> {
+        if self.prompt.is_some() {
+            return Vec::new();
+        }
+        match self.doc.check_disk(self.disk.as_mut()) {
+            DiskChange::Same => {}
+            DiskChange::Changed(bytes) if !self.doc.is_dirty() => {
+                let (doc, mut io) = self.io();
+                doc.reload(&mut io, bytes);
+                self.notice = Some("Reloaded: the file was changed outside Nib.".into());
+            }
+            DiskChange::Changed(other) => self.ask_conflict(other),
+            DiskChange::Deleted => self.ask_deleted(),
+        }
+        Vec::new()
+    }
+
+    fn save_now(&mut self) -> SaveResult {
+        let (doc, mut io) = self.io();
+        doc.save(&mut io)
+    }
+
+    /// Show the outcome of a save. `explicit` is true for Ctrl+S, which also
+    /// reports success.
+    fn after_save(&mut self, r: SaveResult, explicit: bool) -> Vec<Effect> {
+        match r {
+            SaveResult::Saved | SaveResult::Clean if explicit => {
+                self.notice = Some("Saved.".into());
+            }
+            SaveResult::Saved | SaveResult::Clean => {}
+            SaveResult::Changed(other) => self.ask_conflict(other),
+            SaveResult::Deleted => self.ask_deleted(),
+            SaveResult::Failed(e) => {
+                self.notice = Some(format!("Not saved: {e}. Trying again shortly."));
+            }
+            SaveResult::NoFile if explicit => {
+                self.notice = Some("This text has no file yet.".into());
+            }
+            SaveResult::ReadOnly if explicit => {
+                self.notice = Some("Read-only: this file is not UTF-8 text.".into());
+            }
+            SaveResult::NoFile | SaveResult::ReadOnly => {}
+        }
+        Vec::new()
+    }
+
+    fn ask_conflict(&mut self, other: Vec<u8>) {
+        self.doc.paused = true;
+        let name = self.doc_name();
+        self.prompt = Some(Prompt {
+            kind: PromptKind::Conflict { other },
+            message: vec![
+                format!("{name} was changed outside Nib, and you have"),
+                "unsaved changes here. Autosave is paused.".into(),
+            ],
+            options: vec![
+                (
+                    Choice::KeepBoth,
+                    "Save mine as a new copy and load the latest",
+                ),
+                (
+                    Choice::LoadLatest,
+                    "Load the latest version (mine is kept aside)",
+                ),
+                (Choice::SaveOverWithMine, "Save over it with mine"),
+            ],
+            selected: 0,
+            cancel: Choice::KeepOpenUnsaved,
+        });
+    }
+
+    fn ask_deleted(&mut self) {
+        self.doc.paused = true;
+        let name = self.doc_name();
+        self.prompt = Some(Prompt {
+            kind: PromptKind::Deleted,
+            message: vec![format!(
+                "{name} was deleted or moved outside Nib. The text is still here."
+            )],
+            options: vec![
+                (Choice::SaveAgain, "Save it again"),
+                (Choice::KeepOpenUnsaved, "Keep it open without saving"),
+            ],
+            selected: 0,
+            cancel: Choice::KeepOpenUnsaved,
+        });
+    }
+
+    /// Ctrl+Q or the close button: save, and ask before quitting with
+    /// changes that could not be saved.
+    fn quit(&mut self) -> Vec<Effect> {
+        match &self.prompt {
+            Some(p) if p.kind == PromptKind::QuitUnsaved => return Vec::new(),
+            // Any other question can wait: an unanswered recovery offer is
+            // made again next time, and an unresolved conflict leaves the text
+            // unsaved, which is asked about below.
+            Some(_) => self.prompt = None,
+            None => {}
+        }
+        let reason = match self.save_now() {
+            SaveResult::Saved | SaveResult::Clean | SaveResult::ReadOnly => {
+                return vec![Effect::Quit];
+            }
+            SaveResult::NoFile if !self.doc.is_dirty() => return vec![Effect::Quit],
+            SaveResult::NoFile => "This text has no file yet.".to_string(),
+            SaveResult::Failed(e) => format!("Saving failed: {e}."),
+            SaveResult::Changed(_) => "The file was changed outside Nib.".to_string(),
+            SaveResult::Deleted => "The file was deleted outside Nib.".to_string(),
+        };
+        let (doc, mut io) = self.io();
+        doc.write_recovery(&mut io);
+        let name = self.doc_name();
+        self.prompt = Some(Prompt {
+            kind: PromptKind::QuitUnsaved,
+            message: vec![
+                format!("Your changes to {name} are not saved. {reason}"),
+                "A recovery copy is kept and offered next time.".into(),
+            ],
+            options: vec![
+                (Choice::KeepWriting, "Keep writing"),
+                (Choice::QuitAnyway, "Quit anyway"),
+            ],
+            selected: 0,
+            cancel: Choice::KeepWriting,
+        });
+        Vec::new()
+    }
+
+    fn prompt_key(&mut self, k: KeyPress) -> Vec<Effect> {
+        let Some(p) = &mut self.prompt else {
+            return Vec::new();
+        };
+        let n = p.options.len();
+        match k.key {
+            Key::Up => p.selected = (p.selected + n - 1) % n,
+            Key::Down | Key::Tab => p.selected = (p.selected + 1) % n,
+            Key::Enter => {
+                let choice = p.options[p.selected].0;
+                return self.choose(choice);
+            }
+            Key::Escape => {
+                let choice = p.cancel;
+                return self.choose(choice);
+            }
+            _ => {}
+        }
+        Vec::new()
+    }
+
+    /// Act on a prompt's answer.
+    pub fn choose(&mut self, choice: Choice) -> Vec<Effect> {
+        let Some(prompt) = self.prompt.take() else {
+            return Vec::new();
+        };
+        let (doc, mut io) = self.io();
+        match (prompt.kind, choice) {
+            (PromptKind::Conflict { other }, Choice::KeepBoth) => {
+                match doc.keep_both(&mut io, other) {
+                    Ok(copy) => {
+                        let name = copy.file_name().unwrap_or_default().to_string_lossy();
+                        self.notice = Some(format!("Your version is saved as {name}."));
+                    }
+                    Err(e) => self.notice = Some(e),
+                }
+            }
+            (PromptKind::Conflict { other }, Choice::LoadLatest) => {
+                doc.use_other(&mut io, other);
+                self.notice = Some("Loaded the latest version.".into());
+            }
+            (PromptKind::Conflict { .. } | PromptKind::Deleted, Choice::SaveOverWithMine)
+            | (PromptKind::Deleted, Choice::SaveAgain) => {
+                let r = doc.write(&mut io);
+                return self.after_save(r, true);
+            }
+            (PromptKind::Conflict { .. } | PromptKind::Deleted, _) => {
+                self.notice = Some("Autosave is paused. Ctrl+S to choose again.".into());
+            }
+            (PromptKind::Restore { copy }, Choice::Restore) => {
+                doc.restore(&copy.bytes);
+                self.notice = Some("Restored. Ctrl+S saves it to the file.".into());
+            }
+            (PromptKind::Restore { .. }, _) => {
+                if let Some(rec) = io.recovery {
+                    let _ = rec.set_aside(io.disk, doc.path(), io.now.local);
+                }
+            }
+            (PromptKind::QuitUnsaved, Choice::QuitAnyway) => return vec![Effect::Quit],
+            (PromptKind::QuitUnsaved, _) => {}
+        }
+        Vec::new()
     }
 
     fn key(&mut self, k: KeyPress) -> Vec<Effect> {
         use Key::*;
-        let ed = &mut self.editor;
-        let writable = !self.doc.read_only;
+        let writable = !self.doc.is_read_only();
+        let ed = &mut self.doc.editor;
         match (k.key, k.ctrl) {
             (Left, false) => ed.move_cursor(Motion::Left),
             (Right, false) => ed.move_cursor(Motion::Right),
@@ -191,7 +572,12 @@ impl App {
             (Delete, false) if writable => ed.delete(),
             (Tab, false) if writable => ed.insert("    "),
             (F(11), _) => return vec![Effect::ToggleFullscreen],
-            (Char('q'), true) => return vec![Effect::Quit],
+            (Space, true) => self.show_status = !self.show_status,
+            (Char('s'), true) => {
+                let r = self.save_now();
+                return self.after_save(r, true);
+            }
+            (Char('q'), true) => return self.quit(),
             (Char('=') | Char('+'), true) => return self.change_text_size(1),
             (Char('-'), true) => return self.change_text_size(-1),
             _ => {}
@@ -224,20 +610,38 @@ impl App {
         }
     }
 
-    /// Apply settings from the text of `config.toml` (`None` if there is none).
-    pub fn load_config(&mut self, text: Option<&str>) {
-        let (settings, file, problem) = config::load(text);
-        self.settings = settings;
-        self.config = file;
-        if problem.is_some() {
-            self.notice = problem;
+    fn count_words(&mut self) {
+        let v = self.doc.editor.version();
+        if self.show_status && self.words.0 != v {
+            self.words = (v, count_words(self.doc.editor.rope()));
         }
-        self.layout();
     }
 
-    /// Widest the text column may be: the setting, or the whole window.
-    fn column_limit(&self) -> usize {
-        self.settings.column_width.unwrap_or(usize::MAX)
+    // ----- drawing -----
+
+    /// The status bar: `Novel / chapter-03    1,204 words    Saved    17:44`.
+    pub fn status_line(&self) -> String {
+        let place = match self.doc.path() {
+            Some(p) => {
+                let stem = p.file_stem().unwrap_or_default().to_string_lossy();
+                match p.parent().and_then(Path::file_name) {
+                    Some(dir) => format!("{} / {stem}", dir.to_string_lossy()),
+                    None => stem.into_owned(),
+                }
+            }
+            None => "Untitled".into(),
+        };
+        let n = self.words.1;
+        let words = format!(
+            "{} word{}",
+            group_thousands(n),
+            if n == 1 { "" } else { "s" }
+        );
+        format!(
+            "{place}    {words}    {}    {}",
+            self.save_state().label(),
+            self.now.local.clock()
+        )
     }
 
     /// Draw the current screen into a grid of `cols` x `rows` cells. Call after
@@ -248,35 +652,106 @@ impl App {
             return grid;
         }
         let area = text_area(cols, rows, self.column_limit());
-        self.editor.draw(&mut grid, area.left, area.top);
+        let right = area.left + area.width;
+        self.doc.editor.draw(&mut grid, area.left, area.top);
+        if let Some(p) = &self.prompt {
+            draw_prompt(&mut grid, p, area.left, right);
+            return grid;
+        }
+        if rows < 3 {
+            return grid;
+        }
         let bottom = rows - 1;
-        if rows >= 3 {
-            let msg = match (&self.notice, self.doc.read_only) {
-                (Some(n), _) => n.as_str(),
-                (None, true) => "Read-only: this file is not UTF-8 text.",
-                (None, false) => "Saving is not built yet: changes are not kept.",
-            };
-            grid.put_str(area.left, bottom, msg, area.left + area.width, Style::DIM);
+        let state = self.save_state();
+        let left = if let Some(n) = &self.notice {
+            Some(n.clone())
+        } else if self.show_status {
+            Some(self.status_line())
+        } else if state == SaveState::ReadOnly {
+            Some("Read-only: this file is not UTF-8 text.".into())
+        } else {
+            None
+        };
+        let end = match &left {
+            Some(s) => grid.put_str(area.left, bottom, s, right, Style::DIM),
+            None => area.left,
+        };
+        // "Not saved" is always on screen while it is true.
+        let shown = left.as_deref().is_some_and(|s| s.contains(state.label()));
+        if state == SaveState::NotSaved && !shown {
+            let label = state.label();
+            let x = right.saturating_sub(label.len()).max(end + 1);
+            grid.put_str(x, bottom, label, right, Style::default());
         }
         grid
     }
 }
 
+fn draw_prompt(grid: &mut Grid, p: &Prompt, left: usize, right: usize) {
+    let mut lines: Vec<(String, Style)> = Vec::new();
+    lines.push((String::new(), Style::default()));
+    for m in &p.message {
+        lines.push((m.clone(), Style::default()));
+    }
+    lines.push((String::new(), Style::default()));
+    for (i, (_, label)) in p.options.iter().enumerate() {
+        let mark = if i == p.selected { "> " } else { "  " };
+        lines.push((format!("{mark}{label}"), Style::default()));
+    }
+    let first = grid.rows.saturating_sub(lines.len());
+    for (i, (text, style)) in lines.iter().enumerate() {
+        let row = first + i;
+        grid.clear_row(row);
+        grid.put_str(left, row, text, right, *style);
+    }
+    grid.cursor = None;
+}
+
+/// Words: runs of characters that are not whitespace.
+fn count_words(rope: &ropey::Rope) -> usize {
+    let mut n = 0;
+    let mut in_word = false;
+    for chunk in rope.chunks() {
+        for c in chunk.chars() {
+            if c.is_whitespace() {
+                in_word = false;
+            } else if !in_word {
+                in_word = true;
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+/// `1204` as `1,204`.
+fn group_thousands(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::input::parse_keys;
 
     fn app_with(text: &str, cols: usize, rows: usize) -> App {
-        let mut app = App::new();
-        app.open_bytes(None, text.as_bytes());
-        app.handle(Input::Resize { cols, rows });
+        let mut app = App::new(Box::new(crate::disk::ReadOnlyDisk), None);
+        app.doc = Document::from_bytes(None, text.as_bytes().to_vec(), None);
+        app.layout();
+        app.handle(Input::Resize { cols, rows }, Now::default());
         app
     }
 
     fn send(app: &mut App, keys: &str) {
         for i in parse_keys(keys).unwrap() {
-            app.handle(i);
+            app.handle(i, Now::default());
         }
     }
 
@@ -318,9 +793,10 @@ mod tests {
 
     #[test]
     fn invalid_utf8_is_read_only() {
-        let mut app = App::new();
-        app.open_bytes(None, b"ab\xFFcd");
-        app.handle(Input::Resize { cols: 40, rows: 5 });
+        let mut app = App::new(Box::new(crate::disk::ReadOnlyDisk), None);
+        app.doc = Document::from_bytes(None, b"ab\xFFcd".to_vec(), None);
+        app.layout();
+        app.handle(Input::Resize { cols: 40, rows: 5 }, Now::default());
         send(&mut app, "x<BS>");
         assert_eq!(app.editor().text(), "ab\u{FFFD}cd");
         assert!(app.view(40, 5).to_text().contains("Read-only"));
@@ -331,11 +807,11 @@ mod tests {
         let mut app = app_with("", 40, 5);
         assert_eq!(app.text_size(), 21);
         assert_eq!(
-            app.handle(Input::Key(KeyPress::ctrl(Key::Char('=')))),
+            app.handle(Input::Key(KeyPress::ctrl(Key::Char('='))), Now::default()),
             vec![
                 Effect::SetTextSize(28),
                 Effect::WriteConfig {
-                    text: "text_size = 2\ncolumn_width = \"full\"\nfont = \"Departure Mono\"\n"
+                    text: "text_size = 2\ncolumn_width = \"full\"\nfont = \"Departure Mono\"\nautosave_seconds = 30\nstatus_bar = false\n"
                         .into(),
                     keep_broken_copy: false
                 },
@@ -345,7 +821,7 @@ mod tests {
         assert!(app.view(40, 5).to_text().contains("Text size 2x"));
         send(&mut app, "<C-=><C-=><C-=>");
         assert_eq!(app.text_size(), 56);
-        let effects = app.handle(Input::Key(KeyPress::ctrl(Key::Char('='))));
+        let effects = app.handle(Input::Key(KeyPress::ctrl(Key::Char('='))), Now::default());
         assert_eq!(effects, vec![Effect::Redraw]);
         assert!(app.view(40, 5).to_text().contains("largest"));
         send(&mut app, "<C--><C--><C--><C--><C-->");
@@ -354,14 +830,14 @@ mod tests {
 
     #[test]
     fn config_sets_the_starting_size_and_problems_are_shown_once() {
-        let mut app = App::new();
+        let mut app = App::new(Box::new(crate::disk::ReadOnlyDisk), None);
         app.load_config(Some(
             "text_size = 1\nfont = \"JetBrains Mono\"\nother = true\n",
         ));
         assert_eq!(app.text_size(), 14);
         assert_eq!(app.font(), config::FontChoice::JetBrainsMono);
         app.load_config(Some("[[[ not toml"));
-        app.handle(Input::Resize { cols: 80, rows: 5 });
+        app.handle(Input::Resize { cols: 80, rows: 5 }, Now::default());
         assert_eq!(app.text_size(), 21);
         assert!(
             app.view(80, 5)
@@ -371,9 +847,9 @@ mod tests {
         send(&mut app, "<Right>");
         assert!(!app.view(80, 5).to_text().contains("config.toml"));
         // Changing a setting replaces the broken file, keeping a copy first.
-        let effects = app.handle(Input::Key(KeyPress::ctrl(Key::Char('-'))));
+        let effects = app.handle(Input::Key(KeyPress::ctrl(Key::Char('-'))), Now::default());
         assert!(effects.contains(&Effect::WriteConfig {
-            text: "text_size = 1\ncolumn_width = \"full\"\nfont = \"Departure Mono\"\n".into(),
+            text: "text_size = 1\ncolumn_width = \"full\"\nfont = \"Departure Mono\"\nautosave_seconds = 30\nstatus_bar = false\n".into(),
             keep_broken_copy: true
         }));
     }

@@ -4,10 +4,14 @@
 
 pub mod app;
 pub mod config;
+pub mod disk;
+pub mod document;
 pub mod editor;
 pub mod grid;
 pub mod input;
+pub mod recovery;
 pub mod text;
+pub mod time;
 pub mod wrap;
 
 pub use app::App;

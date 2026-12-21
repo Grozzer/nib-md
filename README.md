@@ -2,7 +2,7 @@
 
 A small, keyboard-only writing app for Markdown files. It runs on Windows, Linux (including 64-bit Raspberry Pi OS) and macOS.
 
-**Status: milestone 1 of 6.** You can open a file, type, move around and see wrapped text. **Saving is not built yet: nothing you type is kept.**
+**Status: milestone 2 of 6.** You can open a file, type, move around, and your work is saved safely (see below). Selection, copy and paste, undo, file lists and Markdown styling come in later milestones.
 
 ## Build and run
 
@@ -25,11 +25,22 @@ On Linux you also need the usual windowing development packages (for example `li
 | Home / End | Start / end of the wrapped line |
 | Ctrl+Home / End | Start / end of the file |
 | Page Up / Down | One screen |
+| Ctrl+S | Save now |
+| Ctrl+Space | Show or hide the status bar |
 | Ctrl+= / Ctrl+- | Larger / smaller text |
 | F11 | Full screen |
-| Ctrl+Q | Quit |
+| Ctrl+Q | Save and quit |
 
-On macOS use Cmd instead of Ctrl, Option+Left/Right to move by word, Cmd+Left/Right for the start and end of a line, and Cmd+Ctrl+F for full screen.
+On macOS use Cmd instead of Ctrl, Option+Left/Right to move by word, Cmd+Left/Right for the start and end of a line, Cmd+Shift+Space for the status bar, and Cmd+Ctrl+F for full screen.
+
+## How your work is kept safe
+
+- **Recovery copies.** One second after you stop typing (and at least every five seconds while you type), Nib writes your unsaved text to its own folder: `%LOCALAPPDATA%\Nib\data\recovery` on Windows, `~/Library/Application Support/Nib/recovery` on macOS, `~/.local/share/nib/recovery` on Linux. Nothing is ever written into your writing folders except your own files.
+- **Saving.** Nib saves to the real file after 30 seconds of unsaved changes, when you press Ctrl+S, when you switch to another window, and when you quit. It writes the file in place (no temporary files that upset OneDrive) and only after the recovery copy is complete, so a crash part-way through loses nothing. If nothing changed, nothing is written.
+- **If a save fails** (file locked, offline, disk full), your text stays open, the recovery copy is kept, `Not saved` shows at the bottom even with the status bar hidden, and Nib keeps retrying. Quitting asks first.
+- **If the file changes outside Nib** (OneDrive, Obsidian, another computer): with no unsaved changes here it reloads and tells you. With unsaved changes, autosave pauses and Nib asks whether to save yours as a new copy (`name (conflict 2026-12-21 1744).md`, the default) and load the latest, load the latest, or save over it with yours. If the file is deleted, Nib keeps the text and asks whether to save it again.
+- **After a crash,** opening the file offers to restore the recovery copy, showing when it was written.
+- Line endings, a byte order mark and a missing final newline are all kept as they were. Files that are not UTF-8 open read-only and are never written.
 
 ## Settings
 
@@ -44,12 +55,14 @@ Settings live in `config.toml`, which is created the first time you change one:
 | `text_size` | `1`, `1.5`, `2`, `2.5`, `3` or `4`: multiples of Departure Mono's 7 x 14 pixel grid | `1.5` |
 | `column_width` | `"full"`, or the widest the text column may be in characters (20 or more), such as `64` | `"full"` |
 | `font` | `"Departure Mono"` (pixel font) or `"JetBrains Mono"` (smooth). Takes effect when Nib next starts. | `"Departure Mono"` |
+| `autosave_seconds` | How long unsaved changes wait before being saved to the file, 5 to 3600 | `30` |
+| `status_bar` | `true` to show the status bar when Nib starts | `false` |
 
 Ctrl+= and Ctrl+- step through the text sizes and remember your choice. Departure Mono is pixel-perfect when the size is a whole multiple of its grid on screen (1x, 2x, 3x and 4x at 100% display scaling) and drawn smoothly at the sizes in between. If the file cannot be read, Nib uses defaults and says so; it keeps a copy (`config.broken.toml`) before replacing it.
 
 ## Snapshots
 
-`nib --snapshot out.png --size 800x480 --keys "Hello<Enter>" file.md` draws the screen to a PNG without opening a window.
+`nib --snapshot out.png --size 800x480 --keys "Hello<Enter>" file.md` draws the screen to a PNG without opening a window. Snapshots never write any file except the PNG.
 
 ## Accessibility
 

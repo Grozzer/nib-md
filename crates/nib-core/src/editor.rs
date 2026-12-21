@@ -47,6 +47,8 @@ pub struct Editor {
     top: VRow,
     width: usize,
     height: usize,
+    /// Goes up with every change to the text.
+    version: u64,
 }
 
 impl Editor {
@@ -60,7 +62,27 @@ impl Editor {
             top: VRow { line: 0, row: 0 },
             width: 64,
             height: 20,
+            version: 0,
         }
+    }
+
+    /// Goes up by one with every change to the text.
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    /// Replace all the text (a reload), keeping the cursor on the same line
+    /// and column where that still exists. Counts as a change.
+    pub fn replace_text(&mut self, text: &str) {
+        let line = self.rope.char_to_line(self.cursor);
+        let col = self.cursor - self.rope.line_to_char(line);
+        self.rope = Rope::from_str(text);
+        self.newline = detect_newline(text);
+        let line = line.min(self.rope.len_lines() - 1);
+        let len = text::line_content(&self.rope, line).chars().count();
+        let pos = self.rope.line_to_char(line) + col.min(len);
+        self.version += 1;
+        self.set_cursor(pos);
     }
 
     pub fn text(&self) -> String {
@@ -141,6 +163,7 @@ impl Editor {
     }
 
     fn after_edit(&mut self) {
+        self.version += 1;
         self.upstream = false;
         self.preferred_x = None;
         self.ensure_visible();

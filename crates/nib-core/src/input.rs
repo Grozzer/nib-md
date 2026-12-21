@@ -9,6 +9,14 @@ pub enum Input {
     Text(String),
     /// The window now holds this many cells.
     Resize { cols: usize, rows: usize },
+    /// A deadline from [`crate::App::next_deadline`] has passed.
+    Tick,
+    /// The window gained (true) or lost (false) keyboard focus.
+    Focus(bool),
+    /// Something changed in the open file's folder.
+    FileChanged,
+    /// The window's close button.
+    CloseRequested,
 }
 
 /// A key with modifiers. On macOS the desktop crate has already turned Cmd
@@ -75,6 +83,8 @@ pub enum Effect {
         text: String,
         keep_broken_copy: bool,
     },
+    /// Watch this file for changes made elsewhere (and stop watching any other).
+    WatchFile(Option<std::path::PathBuf>),
 }
 
 /// Parse key notation used by `--snapshot --keys` and by tests.

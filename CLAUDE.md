@@ -32,3 +32,5 @@ Do not add a GUI framework, web view, async runtime or Markdown parser. Ask befo
 - Buffer positions are char indices that always sit on grapheme boundaries (CRLF counts as one grapheme). Use the helpers in `nib-core/src/text.rs`.
 - The rope holds the file's text exactly, line endings included; only a UTF-8 BOM is kept aside (`App::text` puts it back).
 - The app's name lives in `nib_core::APP_NAME`.
+- File access in the core goes through the `Disk` trait (`nib-core/src/disk.rs`) so tests can make writes fail or crash part-way. Saving and recovery rules (SPEC.md section 7) live in `nib-core/src/document.rs`; their tests are `nib-core/tests/saving.rs` and use real temporary folders. Write or update those tests before changing that code.
+- Time comes in as `nib_core::time::Now` with every input; the core never reads the clock. The desktop crate sleeps until `App::next_deadline()` and then sends `Input::Tick`.
