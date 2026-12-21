@@ -158,7 +158,7 @@ fn run_window(app: App) -> Result<(), String> {
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
     // Sleep until something happens: no redraws or timers while idle.
     event_loop.set_control_flow(ControlFlow::Wait);
-    let painter = Painter::new(FontFace::departure_mono(), app.text_size());
+    let painter = Painter::new(FontFace::new(app.font()), app.text_size());
     let mut gui = Gui {
         app,
         painter,

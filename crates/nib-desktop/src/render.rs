@@ -1,42 +1,54 @@
 //! Paints a core [`Grid`] into a pixel buffer.
 //!
-//! Geometry is worked out on the font's design grid: a cell is 7 x 14 "dots"
-//! (Departure Mono's pixels at its native 11 px), and one dot is `cell_h / 14`
-//! physical pixels. The window only uses heights that are whole multiples of
-//! 14 (see [`physical_cell_height`]), so every dot is the same size.
+//! Geometry is worked out on Departure Mono's design grid: a cell is 7 x 14
+//! "dots" (its pixels at its native 11 px), and one dot is `cell_h / 14`
+//! physical pixels. When that is a whole number, Departure Mono is drawn as
+//! crisp dots; otherwise it is drawn smoothly at the matching size. Outline
+//! fonts are always drawn smoothly, using the same grid for the baseline,
+//! underline and cursor.
 
 use std::collections::HashMap;
 
 use fontdue::{Font, FontSettings};
+use nib_core::config::FontChoice;
 use nib_core::{Cell, Grid};
 
 use crate::theme::{Theme, mix};
 
-/// Rows of dots in a cell, and the row of the baseline (counted from the top).
-const CELL_DOTS_H: i32 = 14;
-const BASELINE_DOT: i32 = 11;
-/// Columns of dots in a cell.
-const CELL_DOTS_W: i32 = 7;
-
 /// A bundled monospace font.
 pub struct FontFace {
     font: Font,
-    /// For a pixel font: the size its pixels are designed for. It is rasterised
-    /// at this size and its pixels are drawn as dots, without smoothing.
+    /// For a pixel font: the size its pixels are designed for.
     native_px: Option<f32>,
+    /// The cell in dots: width, height, and baseline row counted from the top.
+    dots: (i32, i32, i32),
 }
 
 pub const DEPARTURE_MONO: &[u8] =
     include_bytes!("../fonts/departure-mono/DepartureMono-Regular.otf");
+pub const JETBRAINS_MONO: &[u8] =
+    include_bytes!("../fonts/jetbrains-mono/JetBrainsMono-Regular.ttf");
 
 impl FontFace {
-    pub fn departure_mono() -> Self {
-        let font = Font::from_bytes(DEPARTURE_MONO, FontSettings::default())
-            .expect("bundled Departure Mono font is valid");
-        FontFace {
-            font,
-            native_px: Some(11.0),
+    pub fn new(choice: FontChoice) -> Self {
+        match choice {
+            FontChoice::DepartureMono => FontFace {
+                font: Font::from_bytes(DEPARTURE_MONO, FontSettings::default())
+                    .expect("bundled Departure Mono font is valid"),
+                native_px: Some(11.0),
+                dots: (7, 14, 11),
+            },
+            FontChoice::JetBrainsMono => FontFace {
+                font: Font::from_bytes(JETBRAINS_MONO, FontSettings::default())
+                    .expect("bundled JetBrains Mono font is valid"),
+                native_px: None,
+                dots: (7, 14, 11),
+            },
         }
+    }
+
+    pub fn departure_mono() -> Self {
+        Self::new(FontChoice::DepartureMono)
     }
 }
 
@@ -45,10 +57,14 @@ impl FontFace {
 pub struct Metrics {
     pub cell_w: u32,
     pub cell_h: u32,
+    /// Baseline row in dots, counted from the top of the cell.
+    pub base_dot: i32,
     /// Physical pixels per dot.
     pub dot: f32,
     /// Font size the glyphs are rasterised at.
     pub px: f32,
+    /// Pixel font at a whole scale: glyph pixels are drawn as dots, unsmoothed.
+    pub crisp: bool,
     /// Distance from the top of a cell to the baseline.
     pub baseline: i32,
 }
@@ -100,7 +116,7 @@ impl Painter {
     pub fn set_cell_height(&mut self, cell_h: u32) {
         let m = compute_metrics(&self.face, cell_h);
         if m != self.metrics {
-            if m.px != self.metrics.px {
+            if (m.px, m.crisp) != (self.metrics.px, self.metrics.crisp) {
                 self.glyphs.clear();
             }
             self.metrics = m;
@@ -118,6 +134,7 @@ impl Painter {
     fn glyph(&mut self, c: char) -> Option<&Glyph> {
         let face = &self.face;
         let px = self.metrics.px;
+        let crisp = self.metrics.crisp;
         self.glyphs
             .entry(c)
             .or_insert_with(|| {
@@ -125,7 +142,7 @@ impl Painter {
                     return None;
                 }
                 let (m, mut coverage) = face.font.rasterize(c, px);
-                if face.native_px.is_some() {
+                if crisp {
                     for v in &mut coverage {
                         *v = if *v >= 128 { 255 } else { 0 };
                     }
@@ -167,7 +184,7 @@ impl Painter {
             let x = ox + (col as u32 * m.cell_w) as i32;
             let y = oy + (row as u32 * m.cell_h) as i32;
             // An underscore one dot below the baseline, at least two pixels thick.
-            let (top, h) = m.span(BASELINE_DOT + 1);
+            let (top, h) = m.span(m.base_dot + 1);
             canvas.fill(x, y + top, m.cell_w as i32, h.max(2), theme.text);
         }
     }
@@ -207,7 +224,7 @@ impl Painter {
                 );
             } else {
                 let offsets: &[i32] = if cell.style.bold { &[0, 1] } else { &[0] };
-                let pixel_font = self.face.native_px.is_some();
+                let pixel_font = m.crisp;
                 for c in cell.text.chars() {
                     let g = self.glyph(c).expect("checked above");
                     for &dx in offsets {
@@ -227,54 +244,52 @@ impl Painter {
             }
         }
         if cell.style.underline {
-            let (top, h) = m.span(BASELINE_DOT + 1);
+            let (top, h) = m.span(m.base_dot + 1);
             canvas.fill(x, y + top, w, h, fg);
         }
         if cell.style.strike {
-            let (top, h) = m.span(BASELINE_DOT - 3);
+            let (top, h) = m.span(m.base_dot - 3);
             canvas.fill(x, y + top, w, h, fg);
         }
     }
 }
 
-/// Cell height in physical pixels for a cell height in logical pixels, snapped
-/// to a whole multiple of the font's 14-pixel grid so the pixel font is never
-/// drawn at an in-between scale. Ties go to the smaller size.
+/// Cell height in physical pixels for a cell height in logical pixels.
 pub fn physical_cell_height(logical: u32, scale_factor: f64) -> u32 {
-    let grid = CELL_DOTS_H as u32;
-    let multiple = logical as f64 / grid as f64 * scale_factor;
-    let whole = (multiple - 1e-6).round().max(1.0) as u32;
-    whole * grid
+    (logical as f64 * scale_factor).round().max(1.0) as u32
 }
 
 fn compute_metrics(face: &FontFace, cell_h: u32) -> Metrics {
-    let cell_h = cell_h.max(CELL_DOTS_H as u32 / 2);
-    let dot = cell_h as f32 / CELL_DOTS_H as f32;
+    let (dots_w, dots_h, base_dot) = face.dots;
+    let cell_h = cell_h.max(dots_h as u32 / 2);
+    let dot = cell_h as f32 / dots_h as f32;
     let mut m = Metrics {
         cell_w: 0,
         cell_h,
+        base_dot,
         dot,
         px: 0.0,
+        crisp: false,
         baseline: 0,
     };
-    m.cell_w = m.at(CELL_DOTS_W).max(1) as u32;
-    m.baseline = m.at(BASELINE_DOT);
+    m.cell_w = m.at(dots_w).max(1) as u32;
+    m.baseline = m.at(base_dot);
     match face.native_px {
-        Some(native) => m.px = native,
+        Some(native) if (dot - dot.round()).abs() < 0.01 => {
+            m.crisp = true;
+            m.px = native;
+        }
+        // In-between scale: draw the pixel font smoothly at the matching size.
+        Some(native) => m.px = native * dot,
         None => {
-            // Outline fonts: fit ascent + descent into about 80% of the cell.
-            let probe = 100.0;
-            let lm = face
-                .font
-                .horizontal_line_metrics(probe)
-                .expect("font has horizontal metrics");
-            m.px = (cell_h as f32 * 0.8 * probe / (lm.ascent - lm.descent)).max(1.0);
+            // Outline fonts: the same em size Departure Mono would have (11 of
+            // its 14-pixel line), and their own character width.
+            m.px = (cell_h as f32 * 11.0 / 14.0).max(1.0);
             m.cell_w = face.font.metrics('M', m.px).advance_width.round().max(1.0) as u32;
         }
     }
     m
 }
-
 #[derive(Clone, Copy)]
 struct Pen {
     x: i32,
@@ -286,7 +301,7 @@ struct Pen {
 /// Draw a pixel-font glyph: each of its pixels becomes one dot.
 fn draw_dots(canvas: &mut Canvas, g: &Glyph, m: &Metrics, pen: Pen) {
     // Row of the glyph bitmap's top edge, counted in dots from the cell top.
-    let top_dot = BASELINE_DOT - (g.ymin + g.height as i32);
+    let top_dot = m.base_dot - (g.ymin + g.height as i32);
     for gy in 0..g.height {
         let (py, ph) = m.span(top_dot + gy as i32);
         for gx in 0..g.width {
@@ -359,6 +374,21 @@ mod tests {
         compute_metrics(&FontFace::departure_mono(), cell_h)
     }
 
+    /// Paint two letters and return the distinct colours used.
+    fn colours(face: FontFace, cell_h: u32) -> Vec<u32> {
+        let mut p = Painter::new(face, cell_h);
+        let mut grid = Grid::new(3, 1);
+        grid.put(0, 0, "a", 1, Default::default());
+        grid.put(1, 0, "g", 1, Default::default());
+        let m = p.metrics();
+        let (w, h) = (3 * m.cell_w, m.cell_h);
+        let mut buf = vec![0; (w * h) as usize];
+        p.paint(&grid, &crate::theme::SAND, &mut buf, w, h);
+        buf.sort_unstable();
+        buf.dedup();
+        buf
+    }
+
     #[test]
     fn cells_follow_the_seven_by_fourteen_grid() {
         let sizes: Vec<(u32, u32)> = [14, 21, 28, 35, 42, 56]
@@ -372,39 +402,38 @@ mod tests {
     }
 
     #[test]
-    fn whole_scales_have_even_dots() {
+    fn whole_scales_are_crisp_with_even_dots() {
         for k in 1..=4 {
             let m = metrics(14 * k);
+            assert!(m.crisp);
+            assert_eq!(m.px, 11.0);
             assert!((0..14).all(|i| m.span(i).1 == k as i32));
         }
-    }
-
-    #[test]
-    fn display_scaling_snaps_to_whole_multiples() {
-        assert_eq!(physical_cell_height(28, 1.0), 28);
-        assert_eq!(physical_cell_height(28, 1.25), 28); // 2.5x: tie goes smaller
-        assert_eq!(physical_cell_height(28, 1.5), 42);
-        assert_eq!(physical_cell_height(28, 2.0), 56);
-        assert_eq!(physical_cell_height(14, 1.25), 14);
-        assert_eq!(physical_cell_height(14, 0.5), 14);
-    }
-
-    #[test]
-    fn departure_mono_is_drawn_without_smoothing() {
-        let mut p = Painter::new(FontFace::departure_mono(), 28);
-        let mut grid = Grid::new(3, 1);
-        grid.put(0, 0, "a", 1, Default::default());
-        grid.put(1, 0, "g", 1, Default::default());
-        let m = p.metrics();
-        let (w, h) = (3 * m.cell_w, m.cell_h);
-        let mut buf = vec![0; (w * h) as usize];
-        p.paint(&grid, &crate::theme::SAND, &mut buf, w, h);
         let sand = crate::theme::SAND;
-        assert!(
-            buf.iter()
-                .all(|&px| px == sand.background || px == sand.text)
-        );
-        assert!(buf.contains(&sand.text));
+        let mut two = vec![sand.text, sand.background];
+        two.sort_unstable();
+        assert_eq!(colours(FontFace::departure_mono(), 28), two);
+    }
+
+    #[test]
+    fn in_between_scales_are_smooth() {
+        let m = metrics(21);
+        assert!(!m.crisp);
+        assert_eq!(m.px, 16.5);
+        // Smoothed edges use colours between text and background.
+        assert!(colours(FontFace::departure_mono(), 21).len() > 2);
+        // Display scaling can make a whole logical size in-between, or the reverse.
+        assert_eq!(physical_cell_height(28, 1.25), 35);
+        assert!(metrics(physical_cell_height(21, 2.0)).crisp);
+    }
+
+    #[test]
+    fn jetbrains_mono_is_smooth_with_its_own_width() {
+        let m = compute_metrics(&FontFace::new(FontChoice::JetBrainsMono), 21);
+        assert!(!m.crisp);
+        assert_eq!(m.px, 16.5);
+        assert_eq!(m.cell_w, 10);
+        assert!(colours(FontFace::new(FontChoice::JetBrainsMono), 21).len() > 2);
     }
 
     #[test]

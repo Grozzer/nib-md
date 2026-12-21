@@ -120,6 +120,11 @@ impl App {
         self.doc.path.as_deref()
     }
 
+    pub fn font(&self) -> config::FontChoice {
+        self.settings.font
+    }
+
+    /// Cell height in logical pixels.
     pub fn text_size(&self) -> u32 {
         config::cell_height(self.settings.text_size)
     }
@@ -324,36 +329,40 @@ mod tests {
     #[test]
     fn text_size_steps_stops_and_is_remembered() {
         let mut app = app_with("", 40, 5);
-        assert_eq!(app.text_size(), 28);
+        assert_eq!(app.text_size(), 21);
         assert_eq!(
             app.handle(Input::Key(KeyPress::ctrl(Key::Char('=')))),
             vec![
-                Effect::SetTextSize(42),
+                Effect::SetTextSize(28),
                 Effect::WriteConfig {
-                    text: "text_size = 3\ncolumn_width = \"full\"\n".into(),
+                    text: "text_size = 2\ncolumn_width = \"full\"\nfont = \"Departure Mono\"\n"
+                        .into(),
                     keep_broken_copy: false
                 },
                 Effect::Redraw
             ]
         );
-        assert!(app.view(40, 5).to_text().contains("Text size 3x"));
-        send(&mut app, "<C-=>");
+        assert!(app.view(40, 5).to_text().contains("Text size 2x"));
+        send(&mut app, "<C-=><C-=><C-=>");
         assert_eq!(app.text_size(), 56);
         let effects = app.handle(Input::Key(KeyPress::ctrl(Key::Char('='))));
         assert_eq!(effects, vec![Effect::Redraw]);
         assert!(app.view(40, 5).to_text().contains("largest"));
-        send(&mut app, "<C--><C--><C-->");
+        send(&mut app, "<C--><C--><C--><C--><C-->");
         assert_eq!(app.text_size(), 14);
     }
 
     #[test]
     fn config_sets_the_starting_size_and_problems_are_shown_once() {
         let mut app = App::new();
-        app.load_config(Some("text_size = 1\nother = true\n"));
+        app.load_config(Some(
+            "text_size = 1\nfont = \"JetBrains Mono\"\nother = true\n",
+        ));
         assert_eq!(app.text_size(), 14);
+        assert_eq!(app.font(), config::FontChoice::JetBrainsMono);
         app.load_config(Some("[[[ not toml"));
         app.handle(Input::Resize { cols: 80, rows: 5 });
-        assert_eq!(app.text_size(), 28);
+        assert_eq!(app.text_size(), 21);
         assert!(
             app.view(80, 5)
                 .to_text()
@@ -364,7 +373,7 @@ mod tests {
         // Changing a setting replaces the broken file, keeping a copy first.
         let effects = app.handle(Input::Key(KeyPress::ctrl(Key::Char('-'))));
         assert!(effects.contains(&Effect::WriteConfig {
-            text: "text_size = 1\ncolumn_width = \"full\"\n".into(),
+            text: "text_size = 1\ncolumn_width = \"full\"\nfont = \"Departure Mono\"\n".into(),
             keep_broken_copy: true
         }));
     }

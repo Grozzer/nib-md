@@ -227,7 +227,7 @@ Ignore change notifications caused by the app's own saves by comparing content, 
 - Default window 800 x 480 logical pixels, resizable, with a normal title bar. Remember size and position, but reopen on a visible monitor if the old one has gone.
 - Handle Windows display scaling and moving between monitors with different scales.
 - Underscore cursor by default, not blinking.
-- Text sizes are whole multiples of the default font's design grid (7 x 14 pixels): 1x, 2x (default), 3x and 4x, giving cell heights of 14, 28, 42 and 56 logical pixels. The text size is a setting (`text_size` in `config.toml`, for example `text_size = 2`); Ctrl+= and Ctrl+- change it and remember the choice. With display scaling, the cell height in physical pixels is rounded to the nearest whole multiple of 14 (ties go to the smaller), so the pixel font is never drawn at an in-between scale. Margins are at least one cell.
+- Text sizes are multiples of Departure Mono's design grid (7 x 14 pixels): 1x, 1.5x (default), 2x, 2.5x, 3x and 4x, giving cell heights of 14, 21, 28, 35, 42 and 56 logical pixels. The text size is a setting (`text_size` in `config.toml`, for example `text_size = 1.5`); Ctrl+= and Ctrl+- change it and remember the choice. Margins are at least one cell.
 
 | Theme | Background | Text | Dim | Selection |
 |---|---|---|---|---|
@@ -238,7 +238,7 @@ Ignore change notifications caused by the app's own saves by comparing content, 
 
 These pairs all meet 4.5:1 contrast for text and dim text on the background, and for text on the selection. Selected text always uses the Text colour.
 
-**Fonts:** monospace only. Bundle Departure Mono (a pixel font, the default) and JetBrains Mono. Get them from their official repositories, confirm the licence allows bundling and include the licence files. Draw the pixel font at whole-number multiples of its native size (in physical pixels) with no smoothing, centred in the cell. In-between scales were tried and looked uneven, so they are not offered. Where a font has no bold, draw the glyph twice, one pixel apart. Characters missing from the font show as a box but are kept intact in the file.
+**Fonts:** monospace only. Bundle Departure Mono (a pixel font, the default) and JetBrains Mono, chosen with the `font` setting. Get them from their official repositories, confirm the licence allows bundling and include the licence files. When the cell height in physical pixels (after display scaling) is a whole multiple of 14, draw Departure Mono's pixels as crisp blocks with no smoothing. At other sizes, draw it smoothly (anti-aliased) at the matching size: it still looks low-resolution but reads well. Drawing in-between sizes as uneven blocks was tried and looked worse. JetBrains Mono is always drawn smoothly. Where a font has no bold, draw the glyph twice, one pixel apart. Characters missing from the font show as a box but are kept intact in the file.
 
 ## 9. Config
 

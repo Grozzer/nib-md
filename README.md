@@ -41,10 +41,11 @@ Settings live in `config.toml`, which is created the first time you change one:
 
 | Setting | Values | Default |
 |---|---|---|
-| `text_size` | `1`, `2`, `3` or `4`: multiples of the font's 7 x 14 pixel grid | `2` |
+| `text_size` | `1`, `1.5`, `2`, `2.5`, `3` or `4`: multiples of Departure Mono's 7 x 14 pixel grid | `1.5` |
 | `column_width` | `"full"`, or the widest the text column may be in characters (20 or more), such as `64` | `"full"` |
+| `font` | `"Departure Mono"` (pixel font) or `"JetBrains Mono"` (smooth). Takes effect when Nib next starts. | `"Departure Mono"` |
 
-Ctrl+= and Ctrl+- step through the text sizes and remember your choice. Every size is pixel-perfect, including with Windows display scaling (the size is rounded to the nearest whole multiple). If the file cannot be read, Nib uses defaults and says so; it keeps a copy (`config.broken.toml`) before replacing it.
+Ctrl+= and Ctrl+- step through the text sizes and remember your choice. Departure Mono is pixel-perfect when the size is a whole multiple of its grid on screen (1x, 2x, 3x and 4x at 100% display scaling) and drawn smoothly at the sizes in between. If the file cannot be read, Nib uses defaults and says so; it keeps a copy (`config.broken.toml`) before replacing it.
 
 ## Snapshots
 
@@ -56,4 +57,4 @@ The window is drawn by the app itself, so screen readers cannot read its text.
 
 ## Fonts
 
-Departure Mono by Helena Zhang, under the SIL Open Font License 1.1 (`crates/nib-desktop/fonts/departure-mono/OFL.txt`).
+Departure Mono by Helena Zhang, and JetBrains Mono by The JetBrains Mono Project Authors, both under the SIL Open Font License 1.1 (see `OFL.txt` in each folder under `crates/nib-desktop/fonts/`).
