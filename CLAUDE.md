@@ -14,7 +14,7 @@ fmt, clippy and tests must all pass before a milestone is finished. Commit at ea
 
 ## Crate boundary
 
-- `crates/nib-core`: text buffer, cursor and selection, undo, wrapping, Markdown styling, projects and files, saving and recovery, menus, all app state. **No window, font, pixel or clipboard code.** It takes `Input`, returns `Effect`s, and draws to a `Grid` of character cells. The clock is passed in, never read.
+- `crates/nib-core`: text buffer, cursor and selection, undo, wrapping, Markdown styling, folders and files, saving and recovery, menus, all app state. **No window, font, pixel or clipboard code.** It takes `Input`, returns `Effect`s, and draws to a `Grid` of character cells. The clock is passed in, never read.
 - `crates/nib-desktop`: window (winit), key translation (including macOS Cmd/Option mapping), font drawing, themes, clipboard, native folder picker. **No editing or file rules.**
 
 Do not add a GUI framework, web view, async runtime or Markdown parser. Ask before adding any dependency not listed in SPEC.md section 2.

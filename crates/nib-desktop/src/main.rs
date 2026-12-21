@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use nib_core::disk::{ReadOnlyDisk, RealDisk};
 use nib_core::time::Now;
-use nib_core::{APP_NAME, App, Effect, FolderPurpose, Input, MouseKind};
+use nib_core::{APP_NAME, App, Effect, Input, MouseKind};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
@@ -317,17 +317,13 @@ impl Gui {
                             proxy.send_event(UserEvent::Loaded(Input::Loaded { id, path, result }));
                     });
                 }
-                Effect::PickFolder(purpose) => {
-                    let title = match purpose {
-                        FolderPurpose::Library => "Choose your writing folder",
-                        FolderPurpose::Project => "Open a folder",
-                    };
-                    let mut dialog = rfd::FileDialog::new().set_title(title);
+                Effect::PickFolder => {
+                    let mut dialog = rfd::FileDialog::new().set_title("Choose your writing folder");
                     if let Some(p) = self.app.path().and_then(Path::parent) {
                         dialog = dialog.set_directory(p);
                     }
                     let path = dialog.pick_folder();
-                    self.send(Input::FolderPicked { purpose, path }, event_loop);
+                    self.send(Input::FolderPicked(path), event_loop);
                 }
                 Effect::ReadClipboard => {
                     let text = self.clipboard().and_then(|c| c.get_text().ok());

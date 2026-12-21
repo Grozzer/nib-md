@@ -1,5 +1,5 @@
 //! File and folder names: what is allowed, and what new files are called.
-//! Names Windows does not allow are refused on every platform, so a project
+//! Names Windows does not allow are refused on every platform, so a folder
 //! can move between computers.
 
 /// Extensions shown in file lists, lower case.
@@ -85,7 +85,7 @@ mod tests {
 
     #[test]
     fn windows_rules_apply_everywhere() {
-        assert!(check("chapter-03").is_ok());
+        assert!(check("harbour-03").is_ok());
         assert!(check("Café notes").is_ok());
         assert!(check("a:b").unwrap_err().contains(':'));
         assert!(check("what?").is_err());
@@ -128,7 +128,7 @@ mod tests {
 
     #[test]
     fn lists_hide_md() {
-        assert_eq!(display_name("chapter-03.md"), "chapter-03");
+        assert_eq!(display_name("harbour.md"), "harbour");
         assert_eq!(display_name("notes.txt"), "notes.txt");
         assert_eq!(display_name("x.markdown"), "x.markdown");
         assert!(is_text_file("A.MARKDOWN"));

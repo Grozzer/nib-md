@@ -1,4 +1,4 @@
-//! Lists shown full-screen: files in a project, all projects, the menu. Every
+//! Lists shown full-screen: the file browser and the menu. Every
 //! list moves, filters and sorts the same way (SPEC.md section 4).
 
 use std::io;
@@ -12,10 +12,6 @@ use crate::names;
 pub enum ItemKind {
     File,
     Folder,
-    /// A folder from the recent list (outside the library).
-    Recent,
-    /// "Open another folder..."
-    OpenOther,
     /// A menu entry; the number says which.
     Action(usize),
 }
@@ -71,7 +67,7 @@ impl Sort {
 
 /// The text files and subfolders in `dir`. Hidden names (starting with a
 /// dot) and links are left out. Reads names and dates only.
-pub fn folder_items(disk: &mut dyn Disk, dir: &Path, folders_only: bool) -> io::Result<Vec<Item>> {
+pub fn folder_items(disk: &mut dyn Disk, dir: &Path) -> io::Result<Vec<Item>> {
     let mut out = Vec::new();
     for e in disk.list_dir(dir)? {
         if e.name.starts_with('.') || e.is_link {
@@ -79,7 +75,7 @@ pub fn folder_items(disk: &mut dyn Disk, dir: &Path, folders_only: bool) -> io::
         }
         let (label, kind) = if e.is_dir {
             (e.name.clone(), ItemKind::Folder)
-        } else if !folders_only && names::is_text_file(&e.name) {
+        } else if names::is_text_file(&e.name) {
             (names::display_name(&e.name).to_string(), ItemKind::File)
         } else {
             continue;
@@ -220,7 +216,7 @@ mod tests {
     #[test]
     fn sorting_newest_first_or_by_name_keeps_extras_last() {
         let mut items = vec![item("b", 5), item("a", 1), item("C", 3)];
-        items.push(Item::action(0, "Open another folder...", String::new()));
+        items.push(Item::action(0, "Not sorted", String::new()));
         let mut v = ListView::new(items, Sort::Newest);
         let labels = |v: &ListView| {
             v.visible()
@@ -228,25 +224,25 @@ mod tests {
                 .map(|i| i.label.clone())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(labels(&v), ["a", "C", "b", "Open another folder..."]);
+        assert_eq!(labels(&v), ["a", "C", "b", "Not sorted"]);
         v.toggle_sort();
-        assert_eq!(labels(&v), ["a", "b", "C", "Open another folder..."]);
+        assert_eq!(labels(&v), ["a", "b", "C", "Not sorted"]);
     }
 
     #[test]
     fn filtering_is_case_insensitive_and_matches_anywhere() {
         let mut v = ListView::new(
             vec![
-                item("Chapter-01", 1),
+                item("Harbour-01", 1),
                 item("outline", 2),
-                item("chapter-02", 3),
+                item("harbour-02", 3),
             ],
             Sort::Name,
         );
-        v.type_filter("APT");
+        v.type_filter("ARB");
         assert_eq!(v.visible().len(), 2);
         v.move_by(5);
-        assert_eq!(v.current().unwrap().label, "chapter-02");
+        assert_eq!(v.current().unwrap().label, "harbour-02");
         v.backspace_filter();
         v.backspace_filter();
         v.backspace_filter();

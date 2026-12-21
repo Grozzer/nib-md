@@ -1,6 +1,6 @@
-//! Projects and files (SPEC.md sections 3 and 4): the welcome screen, the
-//! menu, file and project lists, new files and projects, rename and delete,
-//! and switching files.
+//! Folders and files (SPEC.md sections 3 and 4): the welcome screen, the
+//! menu, the file browser, new files and folders, rename and delete, and
+//! switching files.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -9,7 +9,7 @@ use super::{App, Choice, Prompt, PromptKind, text_area};
 use crate::disk::Stamp;
 use crate::document::{Document, SaveResult};
 use crate::grid::{Grid, Style};
-use crate::input::{Effect, FolderPurpose, Key, KeyPress};
+use crate::input::{Effect, Key, KeyPress};
 use crate::listing::{self, Item, ItemKind, ListView, Sort};
 use crate::names;
 
@@ -21,7 +21,6 @@ pub enum Screen {
     },
     Menu(ListView),
     Files(FileList),
-    Projects(ListView),
     /// Waiting for a file to load; Esc cancels.
     Opening {
         name: String,
@@ -29,9 +28,10 @@ pub enum Screen {
     },
 }
 
+/// The file browser.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileList {
-    /// The project folder: Left never goes above it.
+    /// The top folder: Left never goes above it.
     pub root: PathBuf,
     /// The folder shown.
     pub dir: PathBuf,
@@ -42,7 +42,7 @@ pub struct FileList {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NamePurpose {
     NewFile { dir: PathBuf },
-    NewProject,
+    NewFolder { dir: PathBuf },
     Rename { path: PathBuf, is_file: bool },
 }
 
@@ -133,17 +133,15 @@ impl LineInput {
 /// The menu (Esc): label, shortcut.
 const MENU: [(&str, &str); 8] = [
     ("Keep writing", ""),
-    ("Files in this project", "Ctrl+O"),
-    ("All projects", "Ctrl+Shift+O"),
+    ("Files", "Ctrl+O"),
     ("New file", "Ctrl+N"),
-    ("New project", "Ctrl+T"),
+    ("New folder", "Ctrl+T"),
     ("Find", "Ctrl+F"),
+    ("Change writing folder...", ""),
     ("Settings", ""),
     ("Quit", "Ctrl+Q"),
 ];
-
-/// The projects list's entry for choosing the library.
-const CHOOSE_LIBRARY: usize = 100;
+const MENU_FILES: usize = 1;
 
 fn bin_name() -> &'static str {
     if cfg!(windows) {
@@ -156,12 +154,18 @@ fn bin_name() -> &'static str {
 impl App {
     // ----- starting -----
 
-    /// Start as the command line asks: a folder opens its file list, a file
-    /// opens, and nothing reopens the last file (or welcomes a new user).
+    /// Start as the command line asks: a folder opens the browser there, a
+    /// file opens, and nothing reopens the last file (or welcomes a new user).
     pub fn start(&mut self, arg: Option<PathBuf>, now: crate::time::Now) -> Vec<Effect> {
         self.now = now;
         match arg {
-            Some(p) if self.disk.list_dir(&p).is_ok() => self.open_folder(p),
+            Some(p) if self.disk.list_dir(&p).is_ok() => {
+                self.root = Some(self.root_for_folder(&p));
+                self.screens.clear();
+                let root = self.root.clone().unwrap_or_else(|| p.clone());
+                self.push_files(root, p);
+                vec![Effect::Redraw]
+            }
             Some(p) => self.open(Some(p), now),
             None => {
                 let last = self.state.last_file.clone();
@@ -171,48 +175,34 @@ impl App {
                     self.screens = vec![Screen::Welcome { selected: 0 }];
                     vec![Effect::Redraw]
                 } else {
-                    self.open_projects();
+                    self.open_files();
                     vec![Effect::Redraw]
                 }
             }
         }
     }
 
-    /// Open a folder as a project (from the command line or the picker).
-    pub fn open_folder(&mut self, dir: PathBuf) -> Vec<Effect> {
-        if !self.in_library(&dir) {
-            self.state.add_recent(&dir);
-            self.write_state();
+    /// The top folder for browsing `dir`: the writing folder if `dir` is in
+    /// it, otherwise `dir` itself (for this run only).
+    fn root_for_folder(&self, dir: &Path) -> PathBuf {
+        match &self.state.library {
+            Some(lib) if dir.starts_with(lib) => lib.clone(),
+            _ => dir.to_path_buf(),
         }
-        self.project = Some(dir.clone());
-        self.screens.clear();
-        self.push_files(dir.clone(), dir);
-        vec![Effect::Redraw]
     }
 
-    fn in_library(&self, p: &Path) -> bool {
-        self.state
-            .library
-            .as_deref()
-            .is_some_and(|l| p.starts_with(l))
-    }
-
-    /// The project a file belongs to: its folder in the library, or the folder
-    /// it is in.
-    pub(super) fn project_for(&self, file: &Path) -> Option<PathBuf> {
-        if let Some(cur) = &self.project
-            && file.starts_with(cur)
+    /// The top folder for a file: the writing folder if the file is in it,
+    /// the current one if that holds it, otherwise the file's own folder.
+    pub(super) fn root_for_file(&self, file: &Path) -> Option<PathBuf> {
+        if let Some(r) = &self.root
+            && file.starts_with(r)
         {
-            return Some(cur.clone());
+            return Some(r.clone());
         }
-        if let Some(lib) = &self.state.library
-            && let Ok(rest) = file.strip_prefix(lib)
-            && rest.components().count() > 1
-            && let Some(first) = rest.components().next()
-        {
-            return Some(lib.join(first));
+        match &self.state.library {
+            Some(lib) if file.starts_with(lib) => Some(lib.clone()),
+            _ => file.parent().map(Path::to_path_buf),
         }
-        file.parent().map(Path::to_path_buf)
     }
 
     pub(super) fn write_state(&mut self) {
@@ -230,8 +220,8 @@ impl App {
 
     // ----- switching files -----
 
-    /// Open a file from a list: save the current one, then load the new one
-    /// (off the UI thread when the desktop asks for that).
+    /// Open a file from the browser: save the current one, then load the new
+    /// one (off the UI thread when the desktop asks for that).
     pub(super) fn open_file(&mut self, path: PathBuf) -> Vec<Effect> {
         if self.doc.path() == Some(path.as_path()) {
             self.screens.clear();
@@ -309,27 +299,33 @@ impl App {
             .push(Screen::Menu(ListView::new(items, Sort::Name)));
     }
 
-    /// Ctrl+O: the open project's files (or the projects list if there is no
-    /// project yet).
+    /// Ctrl+O: the file browser, at the open file's folder (or the top).
     pub(super) fn open_files(&mut self) {
-        let root = self
-            .project
-            .clone()
-            .or_else(|| self.doc.path().and_then(|p| self.project_for(p)));
-        match root {
-            Some(root) => {
-                if matches!(self.screens.last(), Some(Screen::Files(f)) if f.root == root) {
-                    return;
-                }
-                self.project = Some(root.clone());
-                self.push_files(root.clone(), root);
-            }
-            None => self.open_projects(),
+        if matches!(self.screens.last(), Some(Screen::Files(_))) {
+            return;
         }
+        let root = self
+            .root
+            .clone()
+            .or_else(|| self.state.library.clone())
+            .or_else(|| self.doc.path().and_then(|p| self.root_for_file(p)));
+        let Some(root) = root else {
+            // Nothing to browse yet.
+            self.screens = vec![Screen::Welcome { selected: 0 }];
+            return;
+        };
+        let dir = self
+            .doc
+            .path()
+            .and_then(Path::parent)
+            .filter(|d| d.starts_with(&root))
+            .map_or_else(|| root.clone(), Path::to_path_buf);
+        self.root = Some(root.clone());
+        self.push_files(root, dir);
     }
 
     fn push_files(&mut self, root: PathBuf, dir: PathBuf) {
-        match listing::folder_items(self.disk.as_mut(), &dir, false) {
+        match listing::folder_items(self.disk.as_mut(), &dir) {
             Ok(items) => {
                 let mut view = ListView::new(items, self.sort);
                 view.select_path(self.doc.path());
@@ -340,71 +336,28 @@ impl App {
         }
     }
 
-    /// Ctrl+Shift+O: library projects, then recent folders, then "Open another
-    /// folder...".
-    pub(super) fn open_projects(&mut self) {
-        if matches!(self.screens.last(), Some(Screen::Projects(_))) {
-            return;
-        }
-        let items = self.project_items();
-        let mut view = ListView::new(items, self.sort);
-        view.select_path(self.project.as_deref());
-        self.screens.push(Screen::Projects(view));
-    }
-
-    fn project_items(&mut self) -> Vec<Item> {
-        let mut items = match self.state.library.clone() {
-            Some(lib) => listing::folder_items(self.disk.as_mut(), &lib, true).unwrap_or_default(),
-            None => Vec::new(),
-        };
-        for dir in self.state.recent.clone() {
-            if self.in_library(&dir) || self.disk.list_dir(&dir).is_err() {
-                continue;
+    /// Show `dir` in the browser on top (or open the browser there).
+    fn show_folder(&mut self, dir: PathBuf) {
+        let root = match self.screens.last() {
+            Some(Screen::Files(f)) => {
+                let root = f.root.clone();
+                self.screens.pop();
+                root
             }
-            items.push(Item {
-                label: file_name(&dir),
-                path: Some(dir.clone()),
-                kind: ItemKind::Recent,
-                modified: None,
-                note: "recent".into(),
-            });
-        }
-        if self.state.library.is_none() {
-            items.push(Item::action(
-                CHOOSE_LIBRARY,
-                "Choose your writing folder...",
-                String::new(),
-            ));
-        }
-        items.push(Item {
-            label: "Open another folder...".into(),
-            path: None,
-            kind: ItemKind::OpenOther,
-            modified: None,
-            note: String::new(),
-        });
-        items
+            _ => self.root.clone().unwrap_or_else(|| dir.clone()),
+        };
+        self.push_files(root, dir);
     }
 
-    /// Rebuild the lists on screen after files changed.
+    /// Rebuild the browser after files changed.
     pub(super) fn refresh_lists(&mut self) {
         for i in 0..self.screens.len() {
-            match &self.screens[i] {
-                Screen::Files(f) => {
-                    let dir = f.dir.clone();
-                    let items =
-                        listing::folder_items(self.disk.as_mut(), &dir, false).unwrap_or_default();
-                    if let Screen::Files(f) = &mut self.screens[i] {
-                        f.view.refresh(items);
-                    }
+            if let Screen::Files(f) = &self.screens[i] {
+                let dir = f.dir.clone();
+                let items = listing::folder_items(self.disk.as_mut(), &dir).unwrap_or_default();
+                if let Screen::Files(f) = &mut self.screens[i] {
+                    f.view.refresh(items);
                 }
-                Screen::Projects(_) => {
-                    let items = self.project_items();
-                    if let Screen::Projects(v) = &mut self.screens[i] {
-                        v.refresh(items);
-                    }
-                }
-                _ => {}
             }
         }
     }
@@ -427,14 +380,14 @@ impl App {
                     *selected = 1 - *selected;
                     Vec::new()
                 }
-                Key::Enter if *selected == 0 => vec![Effect::PickFolder(FolderPurpose::Library)],
+                Key::Enter if *selected == 0 => vec![Effect::PickFolder],
                 Key::Enter | Key::Escape => {
                     self.screens.clear();
                     Vec::new()
                 }
                 _ => Vec::new(),
             },
-            Screen::Menu(view) | Screen::Projects(view) => {
+            Screen::Menu(view) => {
                 if !list_nav(view, k, page) {
                     return self.list_action(k);
                 }
@@ -449,139 +402,105 @@ impl App {
         }
     }
 
+    fn top_view(&mut self) -> Option<&mut ListView> {
+        match self.screens.last_mut() {
+            Some(Screen::Menu(v)) => Some(v),
+            Some(Screen::Files(f)) => Some(&mut f.view),
+            _ => None,
+        }
+    }
+
     /// Typing in a list filters it.
     pub(super) fn screen_text(&mut self, s: &str) {
-        match self.screens.last_mut() {
-            Some(Screen::Menu(v) | Screen::Projects(v)) => v.type_filter(s),
-            Some(Screen::Files(f)) => f.view.type_filter(s),
-            _ => {}
+        if let Some(v) = self.top_view() {
+            v.type_filter(s);
         }
     }
 
     /// List keys that act on the selected item.
     fn list_action(&mut self, k: KeyPress) -> Vec<Effect> {
-        let item = match self.screens.last() {
-            Some(Screen::Menu(v) | Screen::Projects(v)) => v.current().cloned(),
-            Some(Screen::Files(f)) => f.view.current().cloned(),
-            _ => None,
-        };
+        let item = self.top_view().and_then(|v| v.current().cloned());
         match k.key {
             Key::Escape => {
                 // Esc clears the filter if there is one, otherwise goes back.
-                let cleared = match self.screens.last_mut() {
-                    Some(Screen::Menu(v) | Screen::Projects(v)) if !v.filter.is_empty() => {
-                        v.filter.clear();
-                        true
+                match self.top_view() {
+                    Some(v) if !v.filter.is_empty() => v.filter.clear(),
+                    _ => {
+                        self.screens.pop();
                     }
-                    Some(Screen::Files(f)) if !f.view.filter.is_empty() => {
-                        f.view.filter.clear();
-                        true
-                    }
-                    _ => false,
-                };
-                if !cleared {
-                    self.screens.pop();
                 }
-                Vec::new()
             }
             Key::Backspace => {
-                match self.screens.last_mut() {
-                    Some(Screen::Menu(v) | Screen::Projects(v)) => v.backspace_filter(),
-                    Some(Screen::Files(f)) => f.view.backspace_filter(),
-                    _ => {}
+                if let Some(v) = self.top_view() {
+                    v.backspace_filter();
                 }
-                Vec::new()
             }
             Key::Tab => {
-                match self.screens.last_mut() {
-                    Some(Screen::Projects(v)) => {
-                        v.toggle_sort();
-                        self.sort = v.sort;
-                    }
-                    Some(Screen::Files(f)) => {
-                        f.view.toggle_sort();
-                        self.sort = f.view.sort;
-                    }
-                    _ => {}
+                if let Some(Screen::Files(f)) = self.screens.last_mut() {
+                    f.view.toggle_sort();
+                    self.sort = f.view.sort;
                 }
-                Vec::new()
             }
             Key::Left => {
                 if let Some(Screen::Files(f)) = self.screens.last()
                     && f.dir != f.root
                     && let Some(parent) = f.dir.parent().map(Path::to_path_buf)
                 {
-                    let (root, came_from) = (f.root.clone(), f.dir.clone());
-                    self.screens.pop();
-                    self.push_files(root, parent);
+                    let came_from = f.dir.clone();
+                    self.show_folder(parent);
                     if let Some(Screen::Files(f)) = self.screens.last_mut() {
                         f.view.select_path(Some(&came_from));
                     }
                 }
-                Vec::new()
             }
-            Key::Enter | Key::Right => match item {
-                Some(item) => self.choose_item(item, k.key == Key::Right),
-                None => Vec::new(),
-            },
+            Key::Enter | Key::Right => {
+                if let Some(item) = item {
+                    return self.choose_item(item, k.key == Key::Right);
+                }
+            }
             Key::F(2) => {
                 if let Some(item) = item {
                     self.ask_rename(&item);
                 }
-                Vec::new()
             }
             Key::Delete => {
                 if let Some(item) = item {
                     self.ask_delete(&item);
                 }
-                Vec::new()
             }
-            _ => Vec::new(),
+            _ => {}
         }
+        Vec::new()
     }
 
     fn choose_item(&mut self, item: Item, right: bool) -> Vec<Effect> {
-        let in_projects = matches!(self.screens.last(), Some(Screen::Projects(_)));
         match (item.kind, item.path) {
             (ItemKind::Action(i), _) if !right => self.menu_action(i),
             (ItemKind::File, Some(p)) if !right => self.open_file(p),
-            (ItemKind::Folder | ItemKind::Recent, Some(p)) if in_projects => {
-                self.project = Some(p.clone());
-                self.push_files(p.clone(), p);
-                Vec::new()
-            }
             (ItemKind::Folder, Some(p)) => {
-                if let Some(Screen::Files(f)) = self.screens.last() {
-                    let root = f.root.clone();
-                    self.screens.pop();
-                    self.push_files(root, p);
-                }
+                self.show_folder(p);
                 Vec::new()
             }
-            (ItemKind::OpenOther, _) if !right => vec![Effect::PickFolder(FolderPurpose::Project)],
             _ => Vec::new(),
         }
     }
 
     fn menu_action(&mut self, i: usize) -> Vec<Effect> {
-        if i == CHOOSE_LIBRARY {
-            return vec![Effect::PickFolder(FolderPurpose::Library)];
-        }
-        // Lists open on top of the menu, so Esc comes back to it; other
+        // The browser opens on top of the menu, so Esc comes back to it; other
         // actions leave the menu.
-        if !matches!(i, 1 | 2) && matches!(self.screens.last(), Some(Screen::Menu(_))) {
+        if i != MENU_FILES && matches!(self.screens.last(), Some(Screen::Menu(_))) {
             self.screens.pop();
         }
         match i {
             0 => self.screens.clear(),
             1 => self.open_files(),
-            2 => self.open_projects(),
-            3 => self.ask_new_file(),
-            4 => self.ask_new_project(),
-            5 => {
+            2 => self.ask_new_file(),
+            3 => self.ask_new_folder(),
+            4 => {
                 self.screens.clear();
                 self.start_find();
             }
+            5 => return vec![Effect::PickFolder],
             6 => self.notice = Some("The Settings screen arrives in milestone 6.".into()),
             7 => return self.quit(),
             _ => {}
@@ -589,45 +508,41 @@ impl App {
         Vec::new()
     }
 
-    /// The folder picker answered.
-    pub(super) fn folder_picked(
-        &mut self,
-        purpose: FolderPurpose,
-        path: Option<PathBuf>,
-    ) -> Vec<Effect> {
+    /// The folder picker answered: this is the writing folder now.
+    pub(super) fn folder_picked(&mut self, path: Option<PathBuf>) -> Vec<Effect> {
         let Some(path) = path else {
             return Vec::new();
         };
-        match purpose {
-            FolderPurpose::Library => {
-                self.state.library = Some(path);
-                self.write_state();
-                self.screens.clear();
-                self.open_projects();
-                Vec::new()
-            }
-            FolderPurpose::Project => self.open_folder(path),
-        }
+        self.state.library = Some(path.clone());
+        self.write_state();
+        self.root = Some(path.clone());
+        self.screens.clear();
+        self.push_files(path.clone(), path);
+        Vec::new()
     }
 
     // ----- new, rename, delete -----
 
-    /// The folder new files go in: the file list on screen, else the project.
-    fn new_file_dir(&self) -> Option<PathBuf> {
+    /// The folder new files and folders go in: the browser's, else the open
+    /// file's, else the writing folder.
+    fn new_item_dir(&self) -> Option<PathBuf> {
         for s in self.screens.iter().rev() {
             if let Screen::Files(f) = s {
                 return Some(f.dir.clone());
             }
         }
-        self.project
-            .clone()
-            .or_else(|| self.doc.path().and_then(|p| self.project_for(p)))
+        self.doc
+            .path()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf)
+            .or_else(|| self.root.clone())
+            .or_else(|| self.state.library.clone())
     }
 
     pub(super) fn ask_new_file(&mut self) {
-        let Some(dir) = self.new_file_dir() else {
-            self.notice = Some("Choose a project first.".into());
-            self.open_projects();
+        let Some(dir) = self.new_item_dir() else {
+            self.notice = Some("Choose your writing folder first.".into());
+            self.screens = vec![Screen::Welcome { selected: 0 }];
             return;
         };
         let today = self.now.local.date();
@@ -639,15 +554,15 @@ impl App {
         });
     }
 
-    pub(super) fn ask_new_project(&mut self) {
-        if self.state.library.is_none() {
+    pub(super) fn ask_new_folder(&mut self) {
+        let Some(dir) = self.new_item_dir() else {
             self.notice = Some("Choose your writing folder first.".into());
             self.screens = vec![Screen::Welcome { selected: 0 }];
             return;
-        }
+        };
         self.name_prompt = Some(NamePrompt {
-            purpose: NamePurpose::NewProject,
-            label: "New project:".into(),
+            purpose: NamePurpose::NewFolder { dir },
+            label: "New folder:".into(),
             input: LineInput::new("", false),
             error: None,
         });
@@ -670,33 +585,24 @@ impl App {
     }
 
     fn ask_delete(&mut self, item: &Item) {
-        match (item.kind, &item.path) {
-            (ItemKind::Recent, Some(p)) => {
-                let p = p.clone();
-                self.state.recent.retain(|r| *r != p);
-                self.write_state();
-                self.notice = Some(format!("{} is no longer in recent folders.", item.label));
-                self.refresh_lists();
-            }
-            (ItemKind::File | ItemKind::Folder, Some(p)) => {
-                let what = if item.kind == ItemKind::Folder {
-                    format!("the folder {} and everything in it", item.label)
-                } else {
-                    item.label.clone()
-                };
-                self.prompt = Some(Prompt {
-                    kind: PromptKind::ConfirmDelete { path: p.clone() },
-                    message: vec![format!("Move {what} to the {}?", bin_name())],
-                    options: vec![
-                        (Choice::Cancel, "Cancel"),
-                        (Choice::Delete, "Move it to the bin"),
-                    ],
-                    selected: 0,
-                    cancel: Choice::Cancel,
-                });
-            }
-            _ => {}
-        }
+        let (Some(p), ItemKind::File | ItemKind::Folder) = (&item.path, item.kind) else {
+            return;
+        };
+        let what = if item.kind == ItemKind::Folder {
+            format!("the folder {} and everything in it", item.label)
+        } else {
+            item.label.clone()
+        };
+        self.prompt = Some(Prompt {
+            kind: PromptKind::ConfirmDelete { path: p.clone() },
+            message: vec![format!("Move {what} to the {}?", bin_name())],
+            options: vec![
+                (Choice::Cancel, "Cancel"),
+                (Choice::Delete, "Move it to the bin"),
+            ],
+            selected: 0,
+            cancel: Choice::Cancel,
+        });
     }
 
     /// The user confirmed moving `path` to the bin.
@@ -719,11 +625,6 @@ impl App {
             self.layout();
             self.pending.push(Effect::SetTitle(self.title()));
             self.pending.push(Effect::WatchFile(None));
-        }
-        if self.project.as_deref().is_some_and(|p| p.starts_with(path)) {
-            self.project = None;
-            self.screens
-                .retain(|s| !matches!(s, Screen::Files(f) if f.root.starts_with(path)));
         }
         self.notice = Some(format!("Moved {name} to the {}.", bin_name()));
         self.refresh_lists();
@@ -751,7 +652,7 @@ impl App {
         let typed = p.input.text.trim_end().to_string();
         let result = match &p.purpose {
             NamePurpose::NewFile { dir } => self.create_file(dir, &typed),
-            NamePurpose::NewProject => self.create_project(&typed),
+            NamePurpose::NewFolder { dir } => self.create_folder(dir, &typed),
             NamePurpose::Rename { path, is_file } => self.rename(path, *is_file, &typed),
         };
         match result {
@@ -783,29 +684,26 @@ impl App {
             .map_err(|e| format!("Could not make {name}: {e}"))?;
         let stamp = self.disk.stamp(&path).ok().flatten();
         self.leave_document();
-        if self.project.is_none() {
-            self.project = self.project_for(&path);
-        }
         Ok(self.install(Document::from_bytes(Some(path), Vec::new(), stamp)))
     }
 
-    fn create_project(&mut self, typed: &str) -> Result<Vec<Effect>, String> {
+    fn create_folder(&mut self, dir: &Path, typed: &str) -> Result<Vec<Effect>, String> {
         names::check(typed)?;
-        let lib = self
-            .state
-            .library
-            .clone()
-            .ok_or("Choose your writing folder first.")?;
-        let path = lib.join(typed);
+        let path = dir.join(typed);
         if self.exists(&path) {
-            return Err(format!("There is already a project called {typed}."));
+            return Err(format!("There is already something called {typed}."));
         }
         self.disk
             .create_dir(&path)
             .map_err(|e| format!("Could not make {typed}: {e}"))?;
-        self.project = Some(path.clone());
-        self.screens.clear();
-        self.push_files(path.clone(), path);
+        // Show the new, empty folder, ready for Ctrl+N.
+        if !matches!(self.screens.last(), Some(Screen::Files(_))) {
+            self.screens.clear();
+            if self.root.is_none() {
+                self.root = Some(self.root_for_folder(dir));
+            }
+        }
+        self.show_folder(path);
         Ok(vec![Effect::Redraw])
     }
 
@@ -852,31 +750,18 @@ impl App {
             effects.push(Effect::SetTitle(self.title()));
             effects.push(Effect::WatchFile(Some(new_path)));
         }
-        if let Some(p) = self
-            .project
-            .as_deref()
-            .and_then(|p| names::rebase(p, from, &to))
-        {
-            self.project = Some(p);
-        }
         for s in &mut self.screens {
-            if let Screen::Files(f) = s {
-                for p in [&mut f.root, &mut f.dir] {
-                    if let Some(new) = names::rebase(p, from, &to) {
-                        *p = new;
-                    }
-                }
+            if let Screen::Files(f) = s
+                && let Some(new) = names::rebase(&f.dir, from, &to)
+            {
+                f.dir = new;
             }
         }
         self.state.renamed(from, &to);
         self.write_state();
         self.refresh_lists();
-        for s in &mut self.screens {
-            match s {
-                Screen::Files(f) => f.view.select_path(Some(&to)),
-                Screen::Projects(v) => v.select_path(Some(&to)),
-                _ => {}
-            }
+        if let Some(Screen::Files(f)) = self.screens.last_mut() {
+            f.view.select_path(Some(&to));
         }
         Ok(effects)
     }
@@ -892,8 +777,7 @@ impl App {
                     "Welcome to Nib.",
                     "",
                     "Nib keeps your writing as ordinary Markdown files in a folder",
-                    "you choose, such as OneDrive\\Writing. Each folder inside it",
-                    "is a project.",
+                    "you choose, such as OneDrive\\Writing.",
                     "",
                 ];
                 let mut row = 1;
@@ -918,22 +802,8 @@ impl App {
                 grid.put_str(left, 3, "Esc to cancel", right, Style::DIM);
             }
             Screen::Menu(v) => self.draw_list(grid, None, v, "", (left, right), 1),
-            Screen::Projects(v) => {
-                let title = self
-                    .state
-                    .library
-                    .as_deref()
-                    .map_or("All projects".to_string(), file_name);
-                self.draw_list(
-                    grid,
-                    Some((&title, v.sort)),
-                    v,
-                    "No projects yet. Ctrl+T makes one.",
-                    (left, right),
-                    3,
-                );
-            }
             Screen::Files(f) => {
+                // The folder's path from the top folder: `Writing / Stories`.
                 let mut title = file_name(&f.root);
                 if let Ok(rest) = f.dir.strip_prefix(&f.root) {
                     for c in rest.components() {
@@ -963,8 +833,6 @@ impl App {
         (left, right): (usize, usize),
         first_row: usize,
     ) {
-        // Subfolders in a project end with " /"; projects themselves do not.
-        let slash_folders = matches!(self.screens.last(), Some(Screen::Files(_)));
         if let Some((title, sort)) = header {
             grid.put_str(left, 1, title, right, Style::default());
             let label = sort.label();
@@ -987,7 +855,7 @@ impl App {
             let row = first_row + n - start;
             let mark = if n == view.selected { "> " } else { "  " };
             let label = match item.kind {
-                ItemKind::Folder if slash_folders => format!("{mark}{} /", item.label),
+                ItemKind::Folder => format!("{mark}{} /", item.label),
                 _ => format!("{mark}{}", item.label),
             };
             let note = if item.note.is_empty() {
@@ -1055,8 +923,8 @@ impl App {
     }
 }
 
-/// Movement and filtering keys shared by every list. Returns false for keys
-/// it does not handle.
+/// Movement keys shared by every list. Returns false for keys it does not
+/// handle.
 fn list_nav(view: &mut ListView, k: KeyPress, page: isize) -> bool {
     match k.key {
         Key::Up => view.move_by(-1),

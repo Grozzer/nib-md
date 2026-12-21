@@ -4,7 +4,7 @@
 
 ## 1. What this is
 
-A native desktop app for drafting text. It opens in a small window that shows only the words and a cursor. Everything else (files, projects, settings) is a full-screen list inside the same window, driven by the keyboard.
+A native desktop app for drafting text. It opens in a small window that shows only the words and a cursor. Everything else (files, folders, settings) is a full-screen list inside the same window, driven by the keyboard.
 
 It is inspired by dedicated writing devices with small LCD screens. It is not a replica: do not draw a device body, and do not use any other product's name, logo or artwork.
 
@@ -20,7 +20,7 @@ It is inspired by dedicated writing devices with small LCD screens. It is not a 
 
 ### Not in version 1
 
-Rendered Markdown preview, split panes, tabs (milestone 7, after version 1), plugins, built-in cloud sync, spell check, search across a project, images, tables, export, mouse-driven UI beyond section 5, right-to-left or complex-script shaping, and screen reader support (the custom-drawn window will not expose its text; note this in the README).
+Rendered Markdown preview, split panes, tabs (milestone 7, after version 1), plugins, built-in cloud sync, spell check, search across files, images, tables, export, mouse-driven UI beyond section 5, right-to-left or complex-script shaping, and screen reader support (the custom-drawn window will not expose its text; note this in the README).
 
 ## 2. Architecture
 
@@ -28,7 +28,7 @@ A Cargo workspace with two crates:
 
 | Crate | Contains | Must not contain |
 |---|---|---|
-| `nib-core` | Text buffer, cursor and selection, undo, wrapping, Markdown styling, projects and files, saving and recovery, menus, all app state | Any window, font, pixel or clipboard code |
+| `nib-core` | Text buffer, cursor and selection, undo, wrapping, Markdown styling, folders and files, saving and recovery, menus, all app state | Any window, font, pixel or clipboard code |
 | `nib-desktop` | Window, key translation, font drawing, themes, clipboard, native folder picker | Editing or file rules |
 
 **The core draws to a grid of character cells, not to pixels.** Its public shape is roughly:
@@ -65,14 +65,13 @@ Latest stable releases as of 21 December 2026. These were compiled together on L
 
 Do not add a GUI framework, web view, async runtime or Markdown parser. Ask before adding any other dependency.
 
-## 3. Projects and files
+## 3. Folders and files
 
-- A **project** is a folder. The **library** is a folder whose immediate subfolders are projects, for example `OneDrive\Writing`.
-- First run: show a short welcome with "Choose your writing folder", using the native picker. The choice becomes the library.
-- "Open another folder..." opens any folder as a project without changing the library. Remember the last 10.
-- Command line: `nib`, `nib <folder>` and `nib <file>`. With no argument, reopen the last file at its last cursor position.
+- Nib works with ordinary folders and files. The **writing folder** is the folder Nib browses, for example `OneDrive\Writing`; it can hold files and folders nested as deep as you like. There are no projects or other groupings.
+- First run: show a short welcome with "Choose your writing folder", using the native picker. "Change writing folder..." in the menu picks another one.
+- Command line: `nib`, `nib <folder>` and `nib <file>`. With no argument, reopen the last file at its last cursor position. A folder (or a file's folder) outside the writing folder is browsed for that run only; it does not change the writing folder.
 - Show `.md`, `.markdown` and `.txt` files, plus subfolders. Hide names starting with `.` (such as `.obsidian` and `.git`) and do not follow symlinks or junctions.
-- New files are `.md`, UTF-8 without BOM, with LF line endings. The name prompt is prefilled with today's date (`2026-12-21`), selected so that typing replaces it.
+- New files are `.md`, UTF-8 without BOM, with LF line endings, made in the folder being browsed (or the open file's folder). The name prompt is prefilled with today's date (`2026-12-21`), selected so that typing replaces it. New folders are made the same way.
 - Reject names Windows does not allow (reserved characters, `CON`, `NUL`, trailing dots or spaces) on every platform, with a one-line reason. Never overwrite an existing file.
 - Delete asks first and uses the Recycle Bin. If that fails, report it; never fall back to permanent deletion.
 
@@ -100,7 +99,7 @@ There is one window and one screen at a time. Screens are drawn as text in the s
 
 ### Status bar (Ctrl+Shift+Space toggles it)
 
-One line at the bottom: `Novel / chapter-03    1,204 words    Saved    17:44`
+One line at the bottom: `Stories / harbour    1,204 words    Saved    17:44` (the file's folder and name).
 
 The save state is one of `Saved`, `Unsaved`, `Saving` or `Not saved`. `Not saved` means an error, and it always appears even when the bar is hidden.
 
@@ -108,39 +107,36 @@ The save state is one of `Saved`, `Unsaved`, `Saving` or `Not saved`. `Not saved
 
 ```
  > Keep writing
-   Files in this project     Ctrl+O
-   All projects        Ctrl+Shift+O
+   Files                     Ctrl+O
    New file                  Ctrl+N
-   New project               Ctrl+T
+   New folder                Ctrl+T
    Find                      Ctrl+F
+   Change writing folder...
    Settings
    Quit                      Ctrl+Q
 ```
 
-### Files in this project (Ctrl+O)
+### Files (Ctrl+O)
+
+Opens at the open file's folder (or the writing folder), with the folder's path from the writing folder at the top.
 
 ```
- Novel                       newest first
- > chapter-03                       today
-   chapter-02                   yesterday
-   Research /
-   outline                         12 Dec
+ Writing / Stories           newest first
+ > harbour                          today
+   Drafts /                     yesterday
+   ideas                           12 Dec
 ```
-
-### All projects (Ctrl+Shift+O)
-
-The same list layout, showing library folders, then recent folders, then "Open another folder...". Choosing a project opens its file list.
 
 ### Settings
 
-Font, text size, theme, column width, cursor blink, status bar on start, typewriter scrolling, autosave interval, library folder. Left and Right change a value, and changes apply immediately.
+Font, text size, theme, column width, cursor blink, status bar on start, typewriter scrolling, autosave interval, writing folder. Left and Right change a value, and changes apply immediately.
 
 ### Rules for every list
 
 - Up, Down, Home, End, Page Up and Page Down move. Enter opens.
 - Typing filters by name (case-insensitive, matches anywhere). Backspace edits the filter.
 - Esc clears the filter if there is one, otherwise goes back one level. From the top level it returns to writing.
-- Left goes to the parent folder, but never above the project root. Right opens a folder.
+- Left goes to the parent folder, but never above the writing folder. Right opens a folder.
 - Tab switches the sort between newest first and name.
 - F2 renames and Delete deletes the highlighted item.
 - Empty lists say what to do, for example "No files yet. Ctrl+N makes one."
@@ -152,8 +148,8 @@ Font, text size, theme, column width, cursor blink, status bar on start, typewri
 | Esc | Open or close the menu, or go back (with a selection, the first Esc clears it) |
 | Ctrl+Shift+Space | Show or hide the status bar |
 | Ctrl+L | Next screen theme |
-| Ctrl+O / Ctrl+Shift+O | Files in this project / all projects |
-| Ctrl+N / Ctrl+T | New file / new project |
+| Ctrl+O | Files |
+| Ctrl+N / Ctrl+T | New file / new folder |
 | Ctrl+S | Save now |
 | Ctrl+= / Ctrl+- | Larger / smaller text |
 | F11 | Full screen |
@@ -210,7 +206,7 @@ This section matters most. Write its tests before its code.
 1. **Recovery copy:** one second after typing stops, and at least every five seconds during continuous typing, write the unsaved text to the app's local data folder (not roaming, never inside the project).
 2. **Save to the real file** after 30 seconds of unsaved changes (configurable), and on Ctrl+S, file switch, loss of window focus and quit. The interval avoids filling OneDrive version history.
 3. **Before each save,** check whether the file changed on disk since it was loaded or last saved. If it did, go to step 6.
-4. **Write in place,** then flush. Do not use temp-file-and-rename in the project folder, because it causes sync churn. The recovery copy covers a crash part-way through, so it must be complete and flushed first. Delete it only after the save succeeds.
+4. **Write in place,** then flush. Do not use temp-file-and-rename in the user's folders, because it causes sync churn. The recovery copy covers a crash part-way through, so it must be complete and flushed first. Delete it only after the save succeeds.
 5. **If a save fails** (locked, offline, read-only, disk full), keep the text and the recovery copy, show `Not saved`, and retry with increasing delays. If quitting would leave text unsaved, ask first.
 6. **If the file changed outside the app:**
    - No unsaved changes here: reload quietly, keep the cursor as close as possible, and show a one-line note ("Reloaded: the file was changed outside Nib.").
@@ -242,7 +238,7 @@ These pairs all meet 4.5:1 contrast for text and dim text on the background, and
 
 ## 9. Config
 
-`config.toml` in the standard per-user config folder. Every setting is optional. A broken file must not stop the app: use defaults, say so once, and leave the file alone until the user changes a setting. Keep unknown keys when writing. Store window position, recent folders and cursor positions in a separate state file in local app data.
+`config.toml` in the standard per-user config folder. Every setting is optional. A broken file must not stop the app: use defaults, say so once, and leave the file alone until the user changes a setting. Keep unknown keys when writing. Store window position, the writing folder, the last file and cursor positions in a separate state file in local app data.
 
 ## 10. Targets
 
@@ -273,12 +269,12 @@ Stop after each one, summarise what works, and wait for the user to try it.
 1. **Type in a window.** Workspace, grid, font drawing, Sand theme, `--snapshot`. Open a file by path, type, move, wrap. No saving yet, and say so on screen.
 2. **Trustworthy files.** All of section 7, plus Ctrl+S and the status bar.
 3. **Full editing.** Selection, clipboard, undo, word actions, find, mouse, AltGr and dead keys.
-4. **Projects.** First run, menu, file and project lists, create, rename, delete.
+4. **Folders and files.** First run, menu, the file browser, create, rename, delete.
 5. **Markdown.** Styling and typing help.
 6. **Finish.** Settings, themes, second font, performance measurements, Windows release build, Linux build, README.
 7. **Tabs** (after version 1). Several documents open at once, one per tab, each with its own cursor, undo history, recovery copy and saving as in section 7. Opening a file from a list opens it in the current tab, or switches to its tab if it is already open; Ctrl+Enter in a file list opens it in a new tab. Ctrl+1 to Ctrl+9 go to tab 1 to 9 (Ctrl+9 is always the last tab), Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous tab, and Ctrl+W closes the current tab (saving first, as when quitting). To keep the writing screen text-only, there is no tab strip: switching shows the tab's number and name on the bottom line for a moment (`2/3  chapter-02`), the status bar includes the tab number, and the menu gains "Open tabs" listing them. Reopen the same tabs on the next start.
 
-**Version 1 is done when** the user can start the app, choose a folder, create a project and a file, write with Markdown styling, switch files, and quit, all without the mouse, and the same text then opens correctly in Obsidian or Typora.
+**Version 1 is done when** the user can start the app, choose a folder, create a folder and a file, write with Markdown styling, switch files, and quit, all without the mouse, and the same text then opens correctly in Obsidian or Typora.
 
 ## 13. Decisions the user may want to change
 

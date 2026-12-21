@@ -35,20 +35,9 @@ pub enum Input {
         path: std::path::PathBuf,
         result: Result<(Vec<u8>, Option<crate::disk::Stamp>), String>,
     },
-    /// The folder picker closed: the chosen folder, or `None` if cancelled.
-    FolderPicked {
-        purpose: FolderPurpose,
-        path: Option<std::path::PathBuf>,
-    },
-}
-
-/// Why a folder is being picked.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FolderPurpose {
-    /// The writing folder (library).
-    Library,
-    /// "Open another folder..." as a project.
-    Project,
+    /// The folder picker closed: the new writing folder, or `None` if
+    /// cancelled.
+    FolderPicked(Option<std::path::PathBuf>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,8 +122,9 @@ pub enum Effect {
         id: u64,
         path: std::path::PathBuf,
     },
-    /// Show the system folder picker; answer with [`Input::FolderPicked`].
-    PickFolder(FolderPurpose),
+    /// Show the system folder picker to choose the writing folder; answer
+    /// with [`Input::FolderPicked`].
+    PickFolder,
 }
 
 /// Parse key notation used by `--snapshot --keys` and by tests.

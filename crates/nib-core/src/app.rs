@@ -14,8 +14,8 @@ use crate::recovery::{RecoveryCopy, RecoveryDir};
 use crate::state::State;
 use crate::time::Now;
 
-mod projects;
-pub use projects::{FileList, LineInput, NamePrompt, NamePurpose, Screen, load_file};
+mod files;
+pub use files::{FileList, LineInput, NamePrompt, NamePurpose, Screen, load_file};
 
 /// Files larger than this open with a warning.
 pub const LARGE_FILE_BYTES: usize = 5 * 1024 * 1024;
@@ -123,13 +123,14 @@ pub struct App {
     mac: bool,
     /// Full-screen views over the writing screen; empty while writing.
     screens: Vec<Screen>,
-    /// The name prompt (new file, new project, rename), while open.
+    /// The name prompt (new file, new folder, rename), while open.
     name_prompt: Option<NamePrompt>,
     /// What is remembered between runs, and where.
     state: State,
     state_path: Option<PathBuf>,
-    /// The open project folder.
-    project: Option<PathBuf>,
+    /// The top folder of the browser: the writing folder, or for this run a
+    /// folder outside it given on the command line.
+    root: Option<PathBuf>,
     /// How lists are sorted (Tab changes it).
     sort: Sort,
     /// Ask the desktop to load files off the UI thread.
@@ -171,7 +172,7 @@ impl App {
             name_prompt: None,
             state,
             state_path,
-            project: None,
+            root: None,
             sort: Sort::default(),
             async_loading: false,
             load_id: 0,
@@ -220,8 +221,8 @@ impl App {
             if let Some(pos) = self.state.cursor_for(&path) {
                 self.doc.editor.set_cursor(pos);
             }
-            if self.project.as_deref().is_none_or(|p| !path.starts_with(p)) {
-                self.project = self.project_for(&path);
+            if self.root.as_deref().is_none_or(|r| !path.starts_with(r)) {
+                self.root = self.root_for_file(&path);
             }
             self.state.last_file = Some(path);
             self.write_state();
@@ -491,7 +492,7 @@ impl App {
                     _ => Vec::new(),
                 }
             }
-            Input::FolderPicked { purpose, path } => self.folder_picked(purpose, path),
+            Input::FolderPicked(path) => self.folder_picked(path),
         };
         effects.append(&mut self.pending);
         effects.extend(self.run_timers());
@@ -510,14 +511,9 @@ impl App {
             };
         }
         let effects = match (k.key, k.shift) {
-            (Char('o'), false) => {
+            (Char('o'), _) => {
                 self.find = None;
                 self.open_files();
-                Vec::new()
-            }
-            (Char('o'), true) => {
-                self.find = None;
-                self.open_projects();
                 Vec::new()
             }
             (Char('n'), _) => {
@@ -527,7 +523,7 @@ impl App {
             }
             (Char('t'), _) => {
                 self.find = None;
-                self.ask_new_project();
+                self.ask_new_folder();
                 Vec::new()
             }
             (Char('s'), _) => {
@@ -974,7 +970,7 @@ impl App {
 
     // ----- drawing -----
 
-    /// The status bar: `Novel / chapter-03    1,204 words    Saved    17:44`.
+    /// The status bar: `Stories / harbour    1,204 words    Saved    17:44`.
     pub fn status_line(&self) -> String {
         let place = match self.doc.path() {
             Some(p) => {

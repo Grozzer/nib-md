@@ -28,11 +28,11 @@ impl TempDir {
             N.fetch_add(1, Ordering::SeqCst)
         ));
         let _ = fs::remove_dir_all(&p);
-        fs::create_dir_all(p.join("project")).unwrap();
+        fs::create_dir_all(p.join("Writing")).unwrap();
         TempDir(p)
     }
-    fn project(&self) -> PathBuf {
-        self.0.join("project")
+    fn folder(&self) -> PathBuf {
+        self.0.join("Writing")
     }
     fn data(&self) -> PathBuf {
         self.0.join("appdata")
@@ -148,10 +148,10 @@ struct Setup {
 }
 
 impl Setup {
-    /// A project folder with `a.md` holding `contents`.
+    /// A writing folder with `a.md` holding `contents`.
     fn new(contents: &[u8]) -> Self {
         let t = TempDir::new();
-        let file = t.project().join("a.md");
+        let file = t.folder().join("a.md");
         fs::write(&file, contents).unwrap();
         let disk = TestDisk::new(&t);
         Setup { t, disk, file }
@@ -195,7 +195,7 @@ fn screen(app: &App) -> String {
 // ----- 1. recovery copy -----
 
 #[test]
-fn recovery_copy_one_second_after_typing_stops_and_never_in_the_project() {
+fn recovery_copy_one_second_after_typing_stops_and_never_in_the_writing_folder() {
     let s = Setup::new(b"hello");
     let mut app = s.app(0);
     keys(&mut app, 100, "<C-End>!");
@@ -206,7 +206,7 @@ fn recovery_copy_one_second_after_typing_stops_and_never_in_the_project() {
     let copies = s.t.recovery_files();
     assert_eq!(copies.len(), 1);
     assert!(fs::read(&copies[0]).unwrap().ends_with(b"hello!"));
-    assert_eq!(files_in(&s.t.project()), vec![s.file.clone()]);
+    assert_eq!(files_in(&s.t.folder()), vec![s.file.clone()]);
     assert_eq!(s.on_disk(), "hello", "a recovery copy is not a save");
 }
 
@@ -366,7 +366,7 @@ fn conflict_pauses_autosave() {
 fn conflict_keep_both_saves_mine_as_a_copy_and_loads_theirs() {
     let (s, mut app) = conflict_setup();
     keys(&mut app, 600, "<Enter>");
-    let copy = s.t.project().join("a (conflict 2026-12-21 1744).md");
+    let copy = s.t.folder().join("a (conflict 2026-12-21 1744).md");
     assert_eq!(fs::read_to_string(&copy).unwrap(), "base mine");
     assert_eq!(s.on_disk(), "base theirs");
     assert_eq!(app.editor().text(), "base theirs");
@@ -377,11 +377,11 @@ fn conflict_keep_both_saves_mine_as_a_copy_and_loads_theirs() {
 #[test]
 fn conflict_keep_both_never_overwrites_an_earlier_copy() {
     let (s, mut app) = conflict_setup();
-    let first = s.t.project().join("a (conflict 2026-12-21 1744).md");
+    let first = s.t.folder().join("a (conflict 2026-12-21 1744).md");
     fs::write(&first, "older copy").unwrap();
     keys(&mut app, 600, "<Enter>");
     assert_eq!(fs::read_to_string(&first).unwrap(), "older copy");
-    let second = s.t.project().join("a (conflict 2026-12-21 1744 2).md");
+    let second = s.t.folder().join("a (conflict 2026-12-21 1744 2).md");
     assert_eq!(fs::read_to_string(second).unwrap(), "base mine");
 }
 
@@ -444,7 +444,7 @@ fn saves_write_in_place_after_a_complete_recovery_copy() {
     );
     drop(log);
     assert_eq!(
-        files_in(&s.t.project()),
+        files_in(&s.t.folder()),
         vec![s.file.clone()],
         "no temporary files"
     );
@@ -611,7 +611,7 @@ fn not_utf8_opens_read_only_and_is_never_written() {
 #[test]
 fn a_new_file_is_created_on_first_save() {
     let t = TempDir::new();
-    let file = t.project().join("new.md");
+    let file = t.folder().join("new.md");
     let mut app = App::new(Box::new(TestDisk::new(&t)), Some(t.data()));
     app.open(Some(file.clone()), Now::at(0));
     keys(&mut app, 0, "fresh<C-s>");
@@ -627,7 +627,7 @@ fn status_bar_shows_place_words_state_and_time() {
     assert!(!screen(&app).contains("words"), "hidden by default");
     keys(&mut app, 0, "<C-S-Space>");
     let bottom = screen(&app).lines().last().unwrap().trim().to_string();
-    assert_eq!(bottom, "project / a    3 words    Saved    17:44");
+    assert_eq!(bottom, "Writing / a    3 words    Saved    17:44");
     keys(&mut app, 0, "<C-End> four");
     assert!(screen(&app).contains("4 words    Unsaved"));
     keys(&mut app, 0, "<C-S-Space>");
