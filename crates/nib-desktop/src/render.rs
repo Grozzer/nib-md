@@ -2,9 +2,8 @@
 //!
 //! Geometry is worked out on the font's design grid: a cell is 7 x 14 "dots"
 //! (Departure Mono's pixels at its native 11 px), and one dot is `cell_h / 14`
-//! physical pixels. Dot edges are rounded down to whole pixels, so at whole
-//! scales every dot is the same size and at in-between scales dots are blocks
-//! of the two nearest sizes. Text stays sharp either way.
+//! physical pixels. The window only uses heights that are whole multiples of
+//! 14 (see [`physical_cell_height`]), so every dot is the same size.
 
 use std::collections::HashMap;
 
@@ -238,6 +237,16 @@ impl Painter {
     }
 }
 
+/// Cell height in physical pixels for a cell height in logical pixels, snapped
+/// to a whole multiple of the font's 14-pixel grid so the pixel font is never
+/// drawn at an in-between scale. Ties go to the smaller size.
+pub fn physical_cell_height(logical: u32, scale_factor: f64) -> u32 {
+    let grid = CELL_DOTS_H as u32;
+    let multiple = logical as f64 / grid as f64 * scale_factor;
+    let whole = (multiple - 1e-6).round().max(1.0) as u32;
+    whole * grid
+}
+
 fn compute_metrics(face: &FontFace, cell_h: u32) -> Metrics {
     let cell_h = cell_h.max(CELL_DOTS_H as u32 / 2);
     let dot = cell_h as f32 / CELL_DOTS_H as f32;
@@ -363,19 +372,26 @@ mod tests {
     }
 
     #[test]
-    fn whole_scales_have_even_dots_and_half_scales_mix_two_sizes() {
-        let m = metrics(28);
-        let sizes: Vec<i32> = (0..14).map(|i| m.span(i).1).collect();
-        assert!(sizes.iter().all(|&s| s == 2));
-        let m = metrics(21);
-        let sizes: Vec<i32> = (0..14).map(|i| m.span(i).1).collect();
-        assert!(sizes.iter().all(|&s| s == 1 || s == 2));
-        assert_eq!(sizes.iter().sum::<i32>(), 21);
+    fn whole_scales_have_even_dots() {
+        for k in 1..=4 {
+            let m = metrics(14 * k);
+            assert!((0..14).all(|i| m.span(i).1 == k as i32));
+        }
+    }
+
+    #[test]
+    fn display_scaling_snaps_to_whole_multiples() {
+        assert_eq!(physical_cell_height(28, 1.0), 28);
+        assert_eq!(physical_cell_height(28, 1.25), 28); // 2.5x: tie goes smaller
+        assert_eq!(physical_cell_height(28, 1.5), 42);
+        assert_eq!(physical_cell_height(28, 2.0), 56);
+        assert_eq!(physical_cell_height(14, 1.25), 14);
+        assert_eq!(physical_cell_height(14, 0.5), 14);
     }
 
     #[test]
     fn departure_mono_is_drawn_without_smoothing() {
-        let mut p = Painter::new(FontFace::departure_mono(), 21);
+        let mut p = Painter::new(FontFace::departure_mono(), 28);
         let mut grid = Grid::new(3, 1);
         grid.put(0, 0, "a", 1, Default::default());
         grid.put(1, 0, "g", 1, Default::default());

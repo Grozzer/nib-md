@@ -8,7 +8,6 @@ use crate::editor::{Editor, Motion};
 use crate::grid::{Grid, Style};
 use crate::input::{Effect, Input, Key, KeyPress};
 
-const DEFAULT_COLUMN_WIDTH: usize = 64;
 /// Files larger than this open with a warning.
 pub const LARGE_FILE_BYTES: usize = 5 * 1024 * 1024;
 
@@ -49,7 +48,6 @@ pub struct App {
     doc: DocInfo,
     cols: usize,
     rows: usize,
-    column_width: usize,
     settings: Settings,
     config: ConfigFile,
     /// One-line message shown at the bottom until the next key.
@@ -69,7 +67,6 @@ impl App {
             doc: DocInfo::default(),
             cols: 80,
             rows: 24,
-            column_width: DEFAULT_COLUMN_WIDTH,
             settings: Settings::default(),
             config: ConfigFile::default(),
             notice: None,
@@ -135,7 +132,7 @@ impl App {
     }
 
     fn layout(&mut self) {
-        let area = text_area(self.cols, self.rows, self.column_width);
+        let area = text_area(self.cols, self.rows, self.column_limit());
         self.editor.set_size(area.width, area.height);
     }
 
@@ -230,6 +227,12 @@ impl App {
         if problem.is_some() {
             self.notice = problem;
         }
+        self.layout();
+    }
+
+    /// Widest the text column may be: the setting, or the whole window.
+    fn column_limit(&self) -> usize {
+        self.settings.column_width.unwrap_or(usize::MAX)
     }
 
     /// Draw the current screen into a grid of `cols` x `rows` cells. Call after
@@ -239,7 +242,7 @@ impl App {
         if cols == 0 || rows == 0 {
             return grid;
         }
-        let area = text_area(cols, rows, self.column_width);
+        let area = text_area(cols, rows, self.column_limit());
         self.editor.draw(&mut grid, area.left, area.top);
         let bottom = rows - 1;
         if rows >= 3 {
@@ -321,26 +324,26 @@ mod tests {
     #[test]
     fn text_size_steps_stops_and_is_remembered() {
         let mut app = app_with("", 40, 5);
-        assert_eq!(app.text_size(), 21);
+        assert_eq!(app.text_size(), 28);
         assert_eq!(
             app.handle(Input::Key(KeyPress::ctrl(Key::Char('=')))),
             vec![
-                Effect::SetTextSize(28),
+                Effect::SetTextSize(42),
                 Effect::WriteConfig {
-                    text: "text_size = 2\n".into(),
+                    text: "text_size = 3\ncolumn_width = \"full\"\n".into(),
                     keep_broken_copy: false
                 },
                 Effect::Redraw
             ]
         );
-        assert!(app.view(40, 5).to_text().contains("Text size 2x"));
-        send(&mut app, "<C-=><C-=><C-=><C-=>");
+        assert!(app.view(40, 5).to_text().contains("Text size 3x"));
+        send(&mut app, "<C-=>");
         assert_eq!(app.text_size(), 56);
         let effects = app.handle(Input::Key(KeyPress::ctrl(Key::Char('='))));
         assert_eq!(effects, vec![Effect::Redraw]);
         assert!(app.view(40, 5).to_text().contains("largest"));
-        send(&mut app, "<C-->");
-        assert_eq!(app.text_size(), 42);
+        send(&mut app, "<C--><C--><C-->");
+        assert_eq!(app.text_size(), 14);
     }
 
     #[test]
@@ -350,7 +353,7 @@ mod tests {
         assert_eq!(app.text_size(), 14);
         app.load_config(Some("[[[ not toml"));
         app.handle(Input::Resize { cols: 80, rows: 5 });
-        assert_eq!(app.text_size(), 21);
+        assert_eq!(app.text_size(), 28);
         assert!(
             app.view(80, 5)
                 .to_text()
@@ -361,9 +364,25 @@ mod tests {
         // Changing a setting replaces the broken file, keeping a copy first.
         let effects = app.handle(Input::Key(KeyPress::ctrl(Key::Char('-'))));
         assert!(effects.contains(&Effect::WriteConfig {
-            text: "text_size = 1\n".into(),
+            text: "text_size = 1\ncolumn_width = \"full\"\n".into(),
             keep_broken_copy: true
         }));
+    }
+
+    #[test]
+    fn text_uses_the_full_width_unless_a_column_width_is_set() {
+        let line = "word ".repeat(30);
+        let mut app = app_with(&line, 100, 6);
+        let text = app.view(100, 6).to_text();
+        // One cell of margin each side: rows hold up to 98 characters.
+        assert!(text.lines().nth(1).unwrap().starts_with(" word"));
+        // 19 words ("word " x 19, less the trailing space) plus the margin.
+        assert_eq!(text.lines().nth(1).unwrap().trim_end().len(), 1 + 94);
+        app.load_config(Some("column_width = 40"));
+        let text = app.view(100, 6).to_text();
+        let row = text.lines().nth(1).unwrap();
+        assert_eq!(row.len() - row.trim_start().len(), 30);
+        assert!(row.trim().len() <= 40);
     }
 
     #[test]

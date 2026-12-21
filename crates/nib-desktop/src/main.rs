@@ -192,7 +192,7 @@ struct Gui {
 
 impl Gui {
     fn cell_height(&self, window: &Window) -> u32 {
-        (self.app.text_size() as f64 * window.scale_factor()).round() as u32
+        render::physical_cell_height(self.app.text_size(), window.scale_factor())
     }
 
     /// Recompute the grid from the window size and tell the app if it changed.

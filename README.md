@@ -41,9 +41,10 @@ Settings live in `config.toml`, which is created the first time you change one:
 
 | Setting | Values | Default |
 |---|---|---|
-| `text_size` | `1`, `1.5`, `2`, `2.5`, `3` or `4`: multiples of the font's 7 x 14 pixel grid | `1.5` |
+| `text_size` | `1`, `2`, `3` or `4`: multiples of the font's 7 x 14 pixel grid | `2` |
+| `column_width` | `"full"`, or the widest the text column may be in characters (20 or more), such as `64` | `"full"` |
 
-Ctrl+= and Ctrl+- step through the text sizes and remember your choice. Whole sizes (1, 2, 3, 4) are pixel-perfect; the half sizes draw the font's pixels as a mix of two block sizes, which is sharp but slightly uneven. If the file cannot be read, Nib uses defaults and says so; it keeps a copy (`config.broken.toml`) before replacing it.
+Ctrl+= and Ctrl+- step through the text sizes and remember your choice. Every size is pixel-perfect, including with Windows display scaling (the size is rounded to the nearest whole multiple). If the file cannot be read, Nib uses defaults and says so; it keeps a copy (`config.broken.toml`) before replacing it.
 
 ## Snapshots
 
