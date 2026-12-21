@@ -1,6 +1,6 @@
 # Nib: a small, keyboard-only Markdown writing app
 
-> This is a test of the NIB autosave aaaaaaaa
+> This is  
 
 "Nib" is a working title. Keep it in one constant so it is easy to rename.
 

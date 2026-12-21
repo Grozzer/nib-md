@@ -118,6 +118,7 @@ fn main() -> ExitCode {
     }
     let clock = Clock::new();
     let mut app = App::new(Box::new(RealDisk), recovery_dir());
+    app.set_mac(cfg!(target_os = "macos"));
     app.load_config(config::read().as_deref());
     let pending = app.open(args.path.clone(), clock.now());
     match run_window(app, clock, pending) {

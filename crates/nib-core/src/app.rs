@@ -110,6 +110,8 @@ pub struct App {
     find: Option<Find>,
     /// The last search, for Ctrl+G after the prompt has closed.
     last_query: String,
+    /// Name shortcuts the macOS way.
+    mac: bool,
 }
 
 impl App {
@@ -132,6 +134,7 @@ impl App {
             notice: None,
             find: None,
             last_query: String::new(),
+            mac: false,
         }
     }
 
@@ -163,6 +166,20 @@ impl App {
             Effect::WatchFile(self.doc.path().map(Path::to_path_buf)),
             Effect::Redraw,
         ]
+    }
+
+    /// Show shortcuts with Cmd instead of Ctrl (macOS).
+    pub fn set_mac(&mut self, mac: bool) {
+        self.mac = mac;
+    }
+
+    /// A shortcut as this platform names it: `Ctrl+G` or `Cmd+G`.
+    pub fn shortcut(&self, pc: &str) -> String {
+        if self.mac {
+            pc.replace("Ctrl+", "Cmd+")
+        } else {
+            pc.to_string()
+        }
     }
 
     /// Use a document that is already loaded (tests, and later loading files
@@ -855,8 +872,14 @@ impl App {
             let x = grid.put_str(area.left, bottom, "Find: ", right, Style::DIM);
             let end = grid.put_str(x, bottom, &f.query, right, Style::default());
             grid.cursor = Some((end.min(right), bottom));
-            if !f.found {
-                grid.put_str(end + 2, bottom, "no matches", right, Style::DIM);
+            let hint = if f.found {
+                format!("({} for the next match)", self.shortcut("Ctrl+G"))
+            } else {
+                "no matches".to_string()
+            };
+            // Show the hint whole or not at all.
+            if end + 2 + crate::text::str_width(&hint) <= right {
+                grid.put_str(end + 2, bottom, &hint, right, Style::DIM);
             }
             return grid;
         }

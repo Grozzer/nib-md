@@ -413,3 +413,43 @@ fn the_wheel_scrolls_without_moving_the_cursor() {
     keys(&mut a, 0, "x");
     assert_eq!(a.editor().top().line, 0);
 }
+
+#[test]
+fn find_says_how_to_get_to_the_next_match() {
+    let mut a = app("boat boat");
+    keys(&mut a, 0, "<C-f>boat");
+    let bottom = a
+        .view(COLS + 20, ROWS)
+        .to_text()
+        .lines()
+        .last()
+        .unwrap()
+        .to_string();
+    assert!(
+        bottom.contains("Find: boat  (Ctrl+G for the next match)"),
+        "{bottom}"
+    );
+    a.set_mac(true);
+    let bottom = a
+        .view(COLS + 20, ROWS)
+        .to_text()
+        .lines()
+        .last()
+        .unwrap()
+        .to_string();
+    assert!(bottom.contains("(Cmd+G for the next match)"), "{bottom}");
+}
+
+#[test]
+fn the_find_hint_is_left_out_rather_than_cut_off() {
+    let mut a = app("boat boat");
+    keys(&mut a, 0, "<C-f>boat");
+    let bottom = a
+        .view(COLS, ROWS)
+        .to_text()
+        .lines()
+        .last()
+        .unwrap()
+        .to_string();
+    assert_eq!(bottom.trim(), "Find: boat");
+}
