@@ -149,7 +149,7 @@ Font, text size, theme, column width, cursor blink, status bar on start, typewri
 
 | Key | Action |
 |---|---|
-| Esc | Open or close the menu, or go back |
+| Esc | Open or close the menu, or go back (with a selection, the first Esc clears it) |
 | Ctrl+Shift+Space | Show or hide the status bar |
 | Ctrl+L | Next screen theme |
 | Ctrl+O / Ctrl+Shift+O | Files in this project / all projects |

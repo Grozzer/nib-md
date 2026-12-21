@@ -9,5 +9,6 @@ license.workspace = true
 # Only CR and LF count as line breaks (no Unicode line separators), like other Markdown editors.
 ropey = { version = "1.6", default-features = false, features = ["cr_lines", "simd"] }
 toml = { version = "1", features = ["preserve_order"] }
+trash = "5.4"
 unicode-segmentation = "1.14"
 unicode-width = "0.2.3"

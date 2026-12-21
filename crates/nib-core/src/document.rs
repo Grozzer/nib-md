@@ -202,6 +202,11 @@ impl Document {
         self.path.as_deref()
     }
 
+    /// The file was renamed or moved (by Nib): use its new path.
+    pub fn set_path(&mut self, path: PathBuf) {
+        self.path = Some(path);
+    }
+
     pub fn is_read_only(&self) -> bool {
         self.read_only
     }

@@ -29,6 +29,26 @@ pub enum Input {
     },
     /// The wheel scrolled this many rows (positive is down).
     Scroll(isize),
+    /// A file asked for with [`Effect::Load`] has been read (or failed).
+    Loaded {
+        id: u64,
+        path: std::path::PathBuf,
+        result: Result<(Vec<u8>, Option<crate::disk::Stamp>), String>,
+    },
+    /// The folder picker closed: the chosen folder, or `None` if cancelled.
+    FolderPicked {
+        purpose: FolderPurpose,
+        path: Option<std::path::PathBuf>,
+    },
+}
+
+/// Why a folder is being picked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FolderPurpose {
+    /// The writing folder (library).
+    Library,
+    /// "Open another folder..." as a project.
+    Project,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,6 +128,13 @@ pub enum Effect {
     SetClipboard(String),
     /// Read the clipboard and send it back as [`Input::Paste`].
     ReadClipboard,
+    /// Read this file off the UI thread and send it back as [`Input::Loaded`].
+    Load {
+        id: u64,
+        path: std::path::PathBuf,
+    },
+    /// Show the system folder picker; answer with [`Input::FolderPicked`].
+    PickFolder(FolderPurpose),
 }
 
 /// Parse key notation used by `--snapshot --keys` and by tests.

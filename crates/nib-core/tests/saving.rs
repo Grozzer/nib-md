@@ -34,6 +34,9 @@ impl TempDir {
     fn project(&self) -> PathBuf {
         self.0.join("project")
     }
+    fn data(&self) -> PathBuf {
+        self.0.join("appdata")
+    }
     fn recovery(&self) -> PathBuf {
         self.0.join("appdata").join("recovery")
     }
@@ -125,6 +128,15 @@ impl Disk for TestDisk {
     fn rename(&mut self, from: &Path, to: &Path) -> io::Result<()> {
         RealDisk.rename(from, to)
     }
+    fn list_dir(&mut self, dir: &Path) -> io::Result<Vec<nib_core::disk::DirEntry>> {
+        RealDisk.list_dir(dir)
+    }
+    fn create_dir(&mut self, path: &Path) -> io::Result<()> {
+        RealDisk.create_dir(path)
+    }
+    fn trash(&mut self, path: &Path) -> io::Result<()> {
+        RealDisk.remove(path)
+    }
 }
 
 // ----- helpers -----
@@ -147,7 +159,7 @@ impl Setup {
 
     /// Start the app (again) and open `a.md` at time `ms`.
     fn app(&self, ms: u64) -> App {
-        let mut app = App::new(Box::new(self.disk.clone()), Some(self.t.recovery()));
+        let mut app = App::new(Box::new(self.disk.clone()), Some(self.t.data()));
         app.handle(Input::Resize { cols: 60, rows: 20 }, Now::at(ms));
         app.open(Some(self.file.clone()), Now::at(ms));
         app
@@ -600,7 +612,7 @@ fn not_utf8_opens_read_only_and_is_never_written() {
 fn a_new_file_is_created_on_first_save() {
     let t = TempDir::new();
     let file = t.project().join("new.md");
-    let mut app = App::new(Box::new(TestDisk::new(&t)), Some(t.recovery()));
+    let mut app = App::new(Box::new(TestDisk::new(&t)), Some(t.data()));
     app.open(Some(file.clone()), Now::at(0));
     keys(&mut app, 0, "fresh<C-s>");
     assert_eq!(fs::read_to_string(&file).unwrap(), "fresh");

@@ -2,7 +2,7 @@
 
 A small, keyboard-only writing app for Markdown files. It runs on Windows, Linux (including 64-bit Raspberry Pi OS) and macOS.
 
-**Status: milestone 3 of 6.** You can open a file, write and edit it with selection, copy and paste, undo, find and the mouse, and your work is saved safely (see below). File lists, projects and Markdown styling come in later milestones.
+**Status: milestone 4 of 6.** Choose a writing folder, browse projects and files, create, rename and delete them, and write with selection, copy and paste, undo, find and the mouse. Your work is saved safely (see below). Markdown styling and the Settings screen come next.
 
 ## Build and run
 
@@ -12,9 +12,9 @@ Install Rust (1.92 or later) from <https://rustup.rs>, then:
 cargo run --release -- path/to/file.md
 ```
 
-A path that does not exist opens as an empty document.
+`nib` with no arguments reopens the last file where you left off (or, the first time, asks for your writing folder). `nib <folder>` lists a folder as a project, and `nib <file>` opens a file; a file that does not exist yet is created when you first save.
 
-On Linux you also need the usual windowing development packages (for example `libxkbcommon-dev`, plus `libwayland-dev` on Wayland desktops).
+On Linux (including Raspberry Pi OS) you also need the windowing and folder-picker development packages: `sudo apt install libxkbcommon-dev libwayland-dev libgtk-3-dev`.
 
 ## Keys so far
 
@@ -31,7 +31,6 @@ On Linux you also need the usual windowing development packages (for example `li
 | Ctrl+Backspace / Ctrl+Delete | Delete the previous / next word |
 | Ctrl+F | Find (Enter stays at the match, Esc goes back) |
 | Ctrl+G / Ctrl+Shift+G | Next / previous match |
-| Esc | Clear the selection |
 | Ctrl+S | Save now |
 | Ctrl+Shift+Space | Show or hide the status bar |
 | Ctrl+= / Ctrl+- | Larger / smaller text |
@@ -41,6 +40,20 @@ On Linux you also need the usual windowing development packages (for example `li
 The mouse places the cursor (Shift+click or drag to select) and the wheel scrolls.
 
 On macOS use Cmd instead of Ctrl, Option+Left/Right to move by word (Option+Backspace / Delete for whole words), Cmd+Left/Right for the start and end of a line, Cmd+Shift+Space for the status bar, and Cmd+Ctrl+F for full screen.
+
+## Projects and files
+
+Your **writing folder** (the library, for example `OneDrive\Writing`) holds one folder per **project**. Nib shows `.md`, `.markdown` and `.txt` files and subfolders, hides names starting with a dot, and never follows links. Listing a folder reads only names and dates, so OneDrive does not download anything until you open a file.
+
+| Key | Action |
+|---|---|
+| Esc | Open the menu (with a selection, the first Esc clears it) |
+| Ctrl+O | Files in this project |
+| Ctrl+Shift+O | All projects, then recent folders, then "Open another folder..." |
+| Ctrl+N | New file, named with today's date (type to replace it) |
+| Ctrl+T | New project |
+
+In any list: Up, Down, Home, End, Page Up and Page Down move; Enter opens; typing filters; Backspace edits the filter; Esc clears the filter, then goes back; Left and Right go up and into folders (never above the project); Tab sorts by newest or by name; F2 renames; Delete moves to the Recycle Bin (Trash on macOS and Linux) after asking. Names Windows does not allow are refused on every system, and nothing is ever overwritten.
 
 ## How your work is kept safe
 

@@ -19,3 +19,4 @@ winit = "0.30"
 directories = "6"
 notify = "9"
 arboard = { version = "3.7", default-features = false }
+rfd = { version = "0.18", default-features = false, features = ["gtk3"] }

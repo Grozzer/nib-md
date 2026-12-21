@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use nib_core::disk::{ReadOnlyDisk, RealDisk};
 use nib_core::time::Now;
-use nib_core::{APP_NAME, App, Effect, Input, MouseKind};
+use nib_core::{APP_NAME, App, Effect, FolderPurpose, Input, MouseKind};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
@@ -31,10 +31,12 @@ use crate::theme::Theme;
 const DEFAULT_WINDOW: (f64, f64) = (800.0, 480.0);
 
 /// Events from other threads.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 enum UserEvent {
     /// The folder watcher saw a change to the open file.
     FileChanged,
+    /// A file finished loading on a background thread.
+    Loaded(Input),
 }
 
 struct Args {
@@ -80,10 +82,10 @@ fn parse_args() -> Result<Args, lexopt::Error> {
     Ok(args)
 }
 
-/// Where recovery copies go: local (not roaming) app data, never the user's
-/// folders.
-fn recovery_dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("", "", APP_NAME).map(|d| d.data_local_dir().join("recovery"))
+/// The app's local (not roaming) data folder: recovery copies and
+/// `state.toml`. Never inside the user's folders.
+fn data_dir() -> Option<PathBuf> {
+    directories::ProjectDirs::from("", "", APP_NAME).map(|d| d.data_local_dir().to_path_buf())
 }
 
 fn main() -> ExitCode {
@@ -94,20 +96,11 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if let Some(p) = &args.path
-        && p.is_dir()
-    {
-        eprintln!(
-            "{APP_NAME}: {} is a folder; opening folders is not built yet.",
-            p.display()
-        );
-        return ExitCode::FAILURE;
-    }
     if let Some(out) = &args.snapshot {
         // Snapshots never write anything and use default settings, so they
         // look the same on every machine.
         let mut app = App::new(Box::new(ReadOnlyDisk), None);
-        app.open(args.path.clone(), Now::at(0));
+        app.start(args.path.clone(), Now::at(0));
         return match snapshot(app, out, args.size, &args.keys) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
@@ -117,10 +110,11 @@ fn main() -> ExitCode {
         };
     }
     let clock = Clock::new();
-    let mut app = App::new(Box::new(RealDisk), recovery_dir());
+    let mut app = App::new(Box::new(RealDisk), data_dir());
     app.set_mac(cfg!(target_os = "macos"));
+    app.set_async_loading(true);
     app.load_config(config::read().as_deref());
-    let pending = app.open(args.path.clone(), clock.now());
+    let pending = app.start(args.path.clone(), clock.now());
     match run_window(app, clock, pending) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -313,6 +307,28 @@ impl Gui {
                         let _ = c.set_text(text);
                     }
                 }
+                Effect::Load { id, path } => {
+                    // Read off the UI thread: online-only OneDrive files may
+                    // need downloading first.
+                    let proxy = self.proxy.clone();
+                    std::thread::spawn(move || {
+                        let result = nib_core::app::load_file(&path);
+                        let _ =
+                            proxy.send_event(UserEvent::Loaded(Input::Loaded { id, path, result }));
+                    });
+                }
+                Effect::PickFolder(purpose) => {
+                    let title = match purpose {
+                        FolderPurpose::Library => "Choose your writing folder",
+                        FolderPurpose::Project => "Open a folder",
+                    };
+                    let mut dialog = rfd::FileDialog::new().set_title(title);
+                    if let Some(p) = self.app.path().and_then(Path::parent) {
+                        dialog = dialog.set_directory(p);
+                    }
+                    let path = dialog.pick_folder();
+                    self.send(Input::FolderPicked { purpose, path }, event_loop);
+                }
                 Effect::ReadClipboard => {
                     let text = self.clipboard().and_then(|c| c.get_text().ok());
                     if let Some(t) = text.filter(|t| !t.is_empty()) {
@@ -412,6 +428,7 @@ impl ApplicationHandler<UserEvent> for Gui {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
             UserEvent::FileChanged => self.send(Input::FileChanged, event_loop),
+            UserEvent::Loaded(input) => self.send(input, event_loop),
         }
     }
 

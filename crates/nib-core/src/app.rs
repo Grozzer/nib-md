@@ -9,8 +9,13 @@ use crate::document::{DiskChange, Document, Io, SaveResult, SaveState};
 use crate::editor::Motion;
 use crate::grid::{Grid, Style};
 use crate::input::{Effect, Input, Key, KeyPress, MouseKind};
+use crate::listing::Sort;
 use crate::recovery::{RecoveryCopy, RecoveryDir};
+use crate::state::State;
 use crate::time::Now;
+
+mod projects;
+pub use projects::{FileList, LineInput, NamePrompt, NamePurpose, Screen, load_file};
 
 /// Files larger than this open with a warning.
 pub const LARGE_FILE_BYTES: usize = 5 * 1024 * 1024;
@@ -53,6 +58,8 @@ pub enum PromptKind {
     Restore { copy: RecoveryCopy },
     /// Quitting would leave changes unsaved.
     QuitUnsaved,
+    /// Move a file or folder to the bin?
+    ConfirmDelete { path: PathBuf },
 }
 
 /// The answers a prompt can have.
@@ -67,6 +74,8 @@ pub enum Choice {
     OpenFileAsItIs,
     KeepWriting,
     QuitAnyway,
+    Delete,
+    Cancel,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,16 +121,39 @@ pub struct App {
     last_query: String,
     /// Name shortcuts the macOS way.
     mac: bool,
+    /// Full-screen views over the writing screen; empty while writing.
+    screens: Vec<Screen>,
+    /// The name prompt (new file, new project, rename), while open.
+    name_prompt: Option<NamePrompt>,
+    /// What is remembered between runs, and where.
+    state: State,
+    state_path: Option<PathBuf>,
+    /// The open project folder.
+    project: Option<PathBuf>,
+    /// How lists are sorted (Tab changes it).
+    sort: Sort,
+    /// Ask the desktop to load files off the UI thread.
+    async_loading: bool,
+    /// Numbers loads so a cancelled one is ignored when it arrives.
+    load_id: u64,
+    /// Effects made where they cannot be returned directly.
+    pending: Vec<Effect>,
 }
 
 impl App {
-    /// `recovery` is the folder for recovery copies (in local app data), or
-    /// `None` to keep none (snapshots).
-    pub fn new(disk: Box<dyn Disk>, recovery: Option<PathBuf>) -> Self {
+    /// `data` is the app's local data folder, which holds recovery copies and
+    /// `state.toml`; `None` keeps nothing (snapshots).
+    pub fn new(mut disk: Box<dyn Disk>, data: Option<PathBuf>) -> Self {
+        let state_path = data.as_ref().map(|d| d.join("state.toml"));
+        let state = state_path
+            .as_deref()
+            .and_then(|p| disk.read(p).ok())
+            .map(|b| State::parse(&String::from_utf8_lossy(&b)))
+            .unwrap_or_default();
         App {
             doc: Document::untitled(),
             disk,
-            recovery: recovery.map(RecoveryDir::new),
+            recovery: data.map(|d| RecoveryDir::new(d.join("recovery"))),
             now: Now::default(),
             cols: 80,
             rows: 24,
@@ -135,14 +167,29 @@ impl App {
             find: None,
             last_query: String::new(),
             mac: false,
+            screens: Vec::new(),
+            name_prompt: None,
+            state,
+            state_path,
+            project: None,
+            sort: Sort::default(),
+            async_loading: false,
+            load_id: 0,
+            pending: Vec::new(),
         }
+    }
+
+    /// Load files off the UI thread with [`Effect::Load`] (the desktop app);
+    /// without this they are read straight away (tests).
+    pub fn set_async_loading(&mut self, on: bool) {
+        self.async_loading = on;
     }
 
     /// Open a file (or, with `None`, an empty untitled text). If a recovery copy
     /// differs from the file, ask whether to restore it.
     pub fn open(&mut self, path: Option<PathBuf>, now: Now) -> Vec<Effect> {
         self.now = now;
-        self.doc = match path {
+        let doc = match path {
             None => Document::untitled(),
             Some(p) => match Document::open(self.disk.as_mut(), p) {
                 Ok(d) => d,
@@ -152,15 +199,34 @@ impl App {
                 }
             },
         };
+        self.install(doc)
+    }
+
+    /// Make `doc` the open document: go back to writing, put the cursor where
+    /// it was last time, and offer any recovery copy.
+    fn install(&mut self, doc: Document) -> Vec<Effect> {
+        self.doc = doc;
         if self.doc.is_read_only() {
             self.notice = Some("This file is not UTF-8 text, so it is open read-only.".into());
         } else if self.doc.disk_len() > LARGE_FILE_BYTES {
             self.notice = Some("This file is over 5 MB and may be slow to edit.".into());
         }
+        self.screens.clear();
         self.prompt = None;
+        self.find = None;
         self.check_at = None;
-        self.offer_recovery();
         self.layout();
+        if let Some(path) = self.doc.path().map(Path::to_path_buf) {
+            if let Some(pos) = self.state.cursor_for(&path) {
+                self.doc.editor.set_cursor(pos);
+            }
+            if self.project.as_deref().is_none_or(|p| !path.starts_with(p)) {
+                self.project = self.project_for(&path);
+            }
+            self.state.last_file = Some(path);
+            self.write_state();
+        }
+        self.offer_recovery();
         vec![
             Effect::SetTitle(self.title()),
             Effect::WatchFile(self.doc.path().map(Path::to_path_buf)),
@@ -260,6 +326,11 @@ impl App {
         self.doc.save_state()
     }
 
+    /// The full-screen views open over the writing screen, innermost last.
+    pub fn screens(&self) -> &[Screen] {
+        &self.screens
+    }
+
     pub fn prompt(&self) -> Option<&Prompt> {
         self.prompt.as_ref()
     }
@@ -333,6 +404,7 @@ impl App {
     pub fn handle(&mut self, input: Input, now: Now) -> Vec<Effect> {
         self.now = now;
         self.doc.editor.set_now(now.ms);
+        let writing = self.screens.is_empty();
         let mut effects = match input {
             Input::Resize { cols, rows } => {
                 if (cols, rows) != (self.cols, self.rows) {
@@ -342,35 +414,40 @@ impl App {
                 }
                 Vec::new()
             }
-            Input::Text(s) => {
+            Input::Text(s) | Input::Paste(s) if self.prompt.is_none() => {
                 self.notice = None;
-                if self.prompt.is_some() {
+                let line = s.lines().next().unwrap_or("").to_string();
+                if let Some(p) = &mut self.name_prompt {
+                    p.input.insert(&line);
+                    p.error = None;
                 } else if let Some(f) = &mut self.find {
-                    f.query.push_str(&s);
+                    f.query.push_str(&line);
                     self.find_from_origin();
+                } else if !writing {
+                    self.screen_text(&line);
                 } else if self.doc.is_read_only() {
                     self.notice = Some("Read-only: this file is not UTF-8 text.".into());
+                } else if s.chars().count() > 1 || s.contains('\n') {
+                    // A paste, or an IME commit: one undo step.
+                    self.doc.editor.paste(&s);
                 } else {
                     self.doc.editor.insert(&s);
                 }
                 Vec::new()
             }
-            Input::Paste(s) => {
-                if self.prompt.is_some() {
-                } else if let Some(f) = &mut self.find {
-                    f.query.push_str(s.lines().next().unwrap_or(""));
-                    self.find_from_origin();
-                } else if !self.doc.is_read_only() {
-                    self.doc.editor.paste(&s);
-                }
-                Vec::new()
-            }
+            Input::Text(_) | Input::Paste(_) => Vec::new(),
             Input::Key(k) => {
                 self.notice = None;
                 if self.prompt.is_some() {
                     self.prompt_key(k)
+                } else if self.name_prompt.is_some() {
+                    self.name_key(k)
+                } else if let Some(e) = self.global_key(k) {
+                    e
                 } else if self.find.is_some() {
                     self.find_key(k)
+                } else if !writing {
+                    self.screen_key(k)
                 } else {
                     self.key(k)
                 }
@@ -380,14 +457,15 @@ impl App {
                 col,
                 row,
                 shift,
-            } => {
+            } if writing => {
                 self.mouse(kind, col, row, shift);
                 Vec::new()
             }
-            Input::Scroll(rows) => {
+            Input::Scroll(rows) if writing => {
                 self.doc.editor.scroll(rows);
                 Vec::new()
             }
+            Input::Mouse { .. } | Input::Scroll(_) => Vec::new(),
             Input::Tick => Vec::new(),
             Input::Focus(false) if self.prompt.is_none() => {
                 // Save when the user switches away.
@@ -404,11 +482,78 @@ impl App {
                 Vec::new()
             }
             Input::CloseRequested => self.quit(),
+            Input::Loaded { id, path, result } => {
+                // Ignore a load that was cancelled (Esc) or replaced.
+                match self.screens.last() {
+                    Some(Screen::Opening { id: want, .. }) if *want == id => {
+                        self.loaded(path, result)
+                    }
+                    _ => Vec::new(),
+                }
+            }
+            Input::FolderPicked { purpose, path } => self.folder_picked(purpose, path),
         };
+        effects.append(&mut self.pending);
         effects.extend(self.run_timers());
         self.count_words();
         effects.push(Effect::Redraw);
         effects
+    }
+
+    /// Shortcuts that work on every screen.
+    fn global_key(&mut self, k: KeyPress) -> Option<Vec<Effect>> {
+        use Key::*;
+        if !k.ctrl {
+            return match k.key {
+                F(11) => Some(vec![Effect::ToggleFullscreen]),
+                _ => None,
+            };
+        }
+        let effects = match (k.key, k.shift) {
+            (Char('o'), false) => {
+                self.find = None;
+                self.open_files();
+                Vec::new()
+            }
+            (Char('o'), true) => {
+                self.find = None;
+                self.open_projects();
+                Vec::new()
+            }
+            (Char('n'), _) => {
+                self.find = None;
+                self.ask_new_file();
+                Vec::new()
+            }
+            (Char('t'), _) => {
+                self.find = None;
+                self.ask_new_project();
+                Vec::new()
+            }
+            (Char('s'), _) => {
+                let r = self.save_now();
+                self.after_save(r, true)
+            }
+            (Char('q'), _) => self.quit(),
+            (Space, true) => {
+                self.show_status = !self.show_status;
+                Vec::new()
+            }
+            (Char('=') | Char('+'), _) => self.change_text_size(1),
+            (Char('-'), _) => self.change_text_size(-1),
+            _ => return None,
+        };
+        Some(effects)
+    }
+
+    /// Open the find prompt at the cursor.
+    fn start_find(&mut self) {
+        let ed = &self.doc.editor;
+        self.find = Some(Find {
+            query: String::new(),
+            origin: (ed.cursor(), ed.anchor()),
+            found: true,
+        });
     }
 
     /// Recovery copies, autosave and delayed disk checks.
@@ -529,9 +674,9 @@ impl App {
         }
         let reason = match self.save_now() {
             SaveResult::Saved | SaveResult::Clean | SaveResult::ReadOnly => {
-                return vec![Effect::Quit];
+                return self.quit_now();
             }
-            SaveResult::NoFile if !self.doc.is_dirty() => return vec![Effect::Quit],
+            SaveResult::NoFile if !self.doc.is_dirty() => return self.quit_now(),
             SaveResult::NoFile => "This text has no file yet.".to_string(),
             SaveResult::Failed(e) => format!("Saving failed: {e}."),
             SaveResult::Changed(_) => "The file was changed outside Nib.".to_string(),
@@ -554,6 +699,13 @@ impl App {
             cancel: Choice::KeepWriting,
         });
         Vec::new()
+    }
+
+    /// Remember where things were, then quit.
+    fn quit_now(&mut self) -> Vec<Effect> {
+        self.remember_cursor();
+        self.write_state();
+        vec![Effect::Quit]
     }
 
     fn prompt_key(&mut self, k: KeyPress) -> Vec<Effect> {
@@ -582,6 +734,13 @@ impl App {
         let Some(prompt) = self.prompt.take() else {
             return Vec::new();
         };
+        if let PromptKind::ConfirmDelete { path } = &prompt.kind {
+            if choice == Choice::Delete {
+                let path = path.clone();
+                self.delete(&path);
+            }
+            return Vec::new();
+        }
         let (doc, mut io) = self.io();
         match (prompt.kind, choice) {
             (PromptKind::Conflict { other }, Choice::KeepBoth) => {
@@ -614,8 +773,9 @@ impl App {
                     let _ = rec.set_aside(io.disk, doc.path(), io.now.local);
                 }
             }
-            (PromptKind::QuitUnsaved, Choice::QuitAnyway) => return vec![Effect::Quit],
+            (PromptKind::QuitUnsaved, Choice::QuitAnyway) => return self.quit_now(),
             (PromptKind::QuitUnsaved, _) => {}
+            (PromptKind::ConfirmDelete { .. }, _) => {}
         }
         Vec::new()
     }
@@ -652,11 +812,14 @@ impl App {
             (Delete, true, _) if writable => ed.delete_word_right(),
             (Tab, false, false) if writable => ed.insert("    "),
             (Escape, ..) => {
-                let c = ed.cursor();
-                ed.set_cursor(c);
+                // Esc clears a selection first, then opens the menu.
+                if ed.selection().is_some() {
+                    let c = ed.cursor();
+                    ed.set_cursor(c);
+                } else {
+                    self.open_menu();
+                }
             }
-            (F(11), ..) => return vec![Effect::ToggleFullscreen],
-            (Space, true, true) => self.show_status = !self.show_status,
             (Char('a'), true, _) => ed.select_all(),
             (Char('c'), true, _) => {
                 if let Some(t) = ed.selected_text() {
@@ -679,22 +842,8 @@ impl App {
                     self.notice = Some("Nothing to redo.".into());
                 }
             }
-            (Char('f'), true, _) => {
-                let origin = (ed.cursor(), ed.anchor());
-                self.find = Some(Find {
-                    query: String::new(),
-                    origin,
-                    found: true,
-                });
-            }
+            (Char('f'), true, _) => self.start_find(),
             (Char('g'), true, shift) => self.find_next(!shift),
-            (Char('s'), true, _) => {
-                let r = self.save_now();
-                return self.after_save(r, true);
-            }
-            (Char('q'), true, _) => return self.quit(),
-            (Char('=') | Char('+'), true, _) => return self.change_text_size(1),
-            (Char('-'), true, _) => return self.change_text_size(-1),
             _ => {}
         }
         Vec::new()
@@ -859,15 +1008,30 @@ impl App {
         }
         let area = text_area(cols, rows, self.column_limit());
         let right = area.left + area.width;
-        self.doc.editor.draw(&mut grid, area.left, area.top);
+        match self.screens.last() {
+            Some(screen) => self.draw_screen(&mut grid, screen),
+            None => self.doc.editor.draw(&mut grid, area.left, area.top),
+        }
         if let Some(p) = &self.prompt {
             draw_prompt(&mut grid, p, area.left, right);
+            return grid;
+        }
+        if let Some(p) = &self.name_prompt {
+            self.draw_name_prompt(&mut grid, p);
             return grid;
         }
         if rows < 3 {
             return grid;
         }
         let bottom = rows - 1;
+        if !self.screens.is_empty() {
+            // Lists use the bottom row for their filter; a notice wins.
+            if let Some(n) = &self.notice {
+                grid.clear_row(bottom);
+                grid.put_str(area.left, bottom, n, right, Style::DIM);
+            }
+            return grid;
+        }
         if let Some(f) = &self.find {
             let x = grid.put_str(area.left, bottom, "Find: ", right, Style::DIM);
             let end = grid.put_str(x, bottom, &f.query, right, Style::default());

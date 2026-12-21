@@ -33,6 +33,46 @@ pub trait Disk {
     fn remove(&mut self, path: &Path) -> io::Result<()>;
 
     fn rename(&mut self, from: &Path, to: &Path) -> io::Result<()>;
+
+    /// The names, kinds and times in a folder. Only reads the folder itself,
+    /// never file contents (which would download online-only OneDrive files).
+    fn list_dir(&mut self, dir: &Path) -> io::Result<Vec<DirEntry>>;
+
+    /// Make a new folder; fails if it exists.
+    fn create_dir(&mut self, path: &Path) -> io::Result<()>;
+
+    /// Move to the Recycle Bin (or Trash). Never deletes permanently.
+    fn trash(&mut self, path: &Path) -> io::Result<()>;
+}
+
+/// One entry in a folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirEntry {
+    pub name: String,
+    pub is_dir: bool,
+    /// A symbolic link or junction (never followed).
+    pub is_link: bool,
+    pub modified: Option<SystemTime>,
+}
+
+fn real_list_dir(dir: &Path) -> io::Result<Vec<DirEntry>> {
+    let mut out = Vec::new();
+    for e in fs::read_dir(dir)? {
+        let Ok(e) = e else { continue };
+        // DirEntry::file_type and ::metadata do not follow links, and on
+        // Windows they come from the folder listing itself. On Windows,
+        // is_symlink is also true for junctions ("name surrogate" reparse
+        // points) but not for OneDrive's online-only files and folders.
+        let Ok(ft) = e.file_type() else { continue };
+        let modified = e.metadata().ok().and_then(|m| m.modified().ok());
+        out.push(DirEntry {
+            name: e.file_name().to_string_lossy().into_owned(),
+            is_dir: ft.is_dir(),
+            is_link: ft.is_symlink(),
+            modified,
+        });
+    }
+    Ok(out)
 }
 
 /// The real file system.
@@ -99,6 +139,18 @@ impl Disk for RealDisk {
         }
         fs::rename(from, to)
     }
+
+    fn list_dir(&mut self, dir: &Path) -> io::Result<Vec<DirEntry>> {
+        real_list_dir(dir)
+    }
+
+    fn create_dir(&mut self, path: &Path) -> io::Result<()> {
+        fs::create_dir(path)
+    }
+
+    fn trash(&mut self, path: &Path) -> io::Result<()> {
+        trash::delete(path).map_err(|e| io::Error::other(e.to_string()))
+    }
 }
 
 /// Reads real files but never writes: for `--snapshot`, which must not touch
@@ -127,5 +179,63 @@ impl Disk for ReadOnlyDisk {
     }
     fn rename(&mut self, _: &Path, _: &Path) -> io::Result<()> {
         Ok(())
+    }
+    fn list_dir(&mut self, dir: &Path) -> io::Result<Vec<DirEntry>> {
+        real_list_dir(dir)
+    }
+    fn create_dir(&mut self, _: &Path) -> io::Result<()> {
+        Ok(())
+    }
+    fn trash(&mut self, _: &Path) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("nib-disk-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn listing_reports_kinds_and_times() {
+        let d = temp("list");
+        fs::write(d.join("a.md"), "x").unwrap();
+        fs::create_dir(d.join("sub")).unwrap();
+        let mut list = RealDisk.list_dir(&d).unwrap();
+        list.sort_by(|a, b| a.name.cmp(&b.name));
+        assert_eq!(list.len(), 2);
+        assert!(!list[0].is_dir && list[0].modified.is_some());
+        assert!(list[1].is_dir && !list[1].is_link);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Junctions need no special rights to make on Windows.
+    #[cfg(windows)]
+    #[test]
+    fn junctions_count_as_links() {
+        let d = temp("junction");
+        fs::create_dir(d.join("real")).unwrap();
+        let ok = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(d.join("link"))
+            .arg(d.join("real"))
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "could not make a junction");
+        let list = RealDisk.list_dir(&d).unwrap();
+        let link = list.iter().find(|e| e.name == "link").unwrap();
+        let real = list.iter().find(|e| e.name == "real").unwrap();
+        assert!(link.is_link, "{link:?}");
+        assert!(!real.is_link);
+        fs::remove_dir(d.join("link")).unwrap();
+        fs::remove_dir_all(&d).unwrap();
     }
 }
