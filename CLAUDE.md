@@ -1,0 +1,34 @@
+# Nib
+
+A small keyboard-only Markdown writing app in Rust. SPEC.md is the source of truth; read it before changing behaviour. If a rule in it is wrong in practice, say so and propose a change to SPEC.md rather than working around it.
+
+## Commands
+
+- Build: `cargo build` (release: `cargo build --release`, binary `target/release/nib[.exe]`)
+- Test: `cargo test`
+- Lint: `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`
+- Run: `cargo run -- path/to/file.md`
+- Snapshot without a window: `cargo run -- --snapshot out.png --size 800x480 --keys "Hello<Enter><C-End>" file.md`. Look at the PNG after any visual change. Key notation is documented in `crates/nib-core/src/input.rs` (`parse_keys`).
+
+fmt, clippy and tests must all pass before a milestone is finished. Commit at each milestone; do not push unless asked.
+
+## Crate boundary
+
+- `crates/nib-core`: text buffer, cursor and selection, undo, wrapping, Markdown styling, projects and files, saving and recovery, menus, all app state. **No window, font, pixel or clipboard code.** It takes `Input`, returns `Effect`s, and draws to a `Grid` of character cells. The clock is passed in, never read.
+- `crates/nib-desktop`: window (winit), key translation (including macOS Cmd/Option mapping), font drawing, themes, clipboard, native folder picker. **No editing or file rules.**
+
+Do not add a GUI framework, web view, async runtime or Markdown parser. Ask before adding any dependency not listed in SPEC.md section 2.
+
+## Principles, in priority order
+
+1. Never lose or silently alter the user's text.
+2. The writing screen shows only text unless asked for more.
+3. Every action can be reached from the keyboard, and from the menu without knowing its shortcut.
+4. Files are ordinary `.md` files in ordinary folders. No database, and no app files inside the user's folders.
+5. Stay small and quick (targets in SPEC.md section 10).
+
+## Notes
+
+- Buffer positions are char indices that always sit on grapheme boundaries (CRLF counts as one grapheme). Use the helpers in `nib-core/src/text.rs`.
+- The rope holds the file's text exactly, line endings included; only a UTF-8 BOM is kept aside (`App::text` puts it back).
+- The app's name lives in `nib_core::APP_NAME`.

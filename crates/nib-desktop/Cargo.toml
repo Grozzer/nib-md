@@ -1,0 +1,18 @@
+[package]
+name = "nib-desktop"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "nib"
+path = "src/main.rs"
+
+[dependencies]
+nib-core = { path = "../nib-core" }
+fontdue = "0.9"
+lexopt = "0.3"
+png = "0.18"
+softbuffer = "0.4"
+winit = "0.30"
