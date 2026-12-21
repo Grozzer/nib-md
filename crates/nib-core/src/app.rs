@@ -8,7 +8,7 @@ use crate::disk::Disk;
 use crate::document::{DiskChange, Document, Io, SaveResult, SaveState};
 use crate::editor::Motion;
 use crate::grid::{Grid, Style};
-use crate::input::{Effect, Input, Key, KeyPress};
+use crate::input::{Effect, Input, Key, KeyPress, MouseKind};
 use crate::recovery::{RecoveryCopy, RecoveryDir};
 use crate::time::Now;
 
@@ -79,6 +79,16 @@ pub struct Prompt {
     pub cancel: Choice,
 }
 
+/// The find prompt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Find {
+    pub query: String,
+    /// Cursor and selection when find opened, to return to on Esc.
+    origin: (usize, Option<usize>),
+    /// The query has a match.
+    pub found: bool,
+}
+
 pub struct App {
     doc: Document,
     disk: Box<dyn Disk>,
@@ -96,6 +106,10 @@ pub struct App {
     words: (u64, usize),
     /// One-line message shown at the bottom until the next key.
     notice: Option<String>,
+    /// The find prompt, while open.
+    find: Option<Find>,
+    /// The last search, for Ctrl+G after the prompt has closed.
+    last_query: String,
 }
 
 impl App {
@@ -116,6 +130,8 @@ impl App {
             check_at: None,
             words: (u64::MAX, 0),
             notice: None,
+            find: None,
+            last_query: String::new(),
         }
     }
 
@@ -147,6 +163,15 @@ impl App {
             Effect::WatchFile(self.doc.path().map(Path::to_path_buf)),
             Effect::Redraw,
         ]
+    }
+
+    /// Use a document that is already loaded (tests, and later loading files
+    /// off the UI thread).
+    pub fn set_document(&mut self, doc: Document) {
+        self.doc = doc;
+        self.prompt = None;
+        self.find = None;
+        self.layout();
     }
 
     fn offer_recovery(&mut self) {
@@ -290,6 +315,7 @@ impl App {
 
     pub fn handle(&mut self, input: Input, now: Now) -> Vec<Effect> {
         self.now = now;
+        self.doc.editor.set_now(now.ms);
         let mut effects = match input {
             Input::Resize { cols, rows } => {
                 if (cols, rows) != (self.cols, self.rows) {
@@ -301,12 +327,24 @@ impl App {
             }
             Input::Text(s) => {
                 self.notice = None;
-                if self.prompt.is_none() {
-                    if self.doc.is_read_only() {
-                        self.notice = Some("Read-only: this file is not UTF-8 text.".into());
-                    } else {
-                        self.doc.editor.insert(&s);
-                    }
+                if self.prompt.is_some() {
+                } else if let Some(f) = &mut self.find {
+                    f.query.push_str(&s);
+                    self.find_from_origin();
+                } else if self.doc.is_read_only() {
+                    self.notice = Some("Read-only: this file is not UTF-8 text.".into());
+                } else {
+                    self.doc.editor.insert(&s);
+                }
+                Vec::new()
+            }
+            Input::Paste(s) => {
+                if self.prompt.is_some() {
+                } else if let Some(f) = &mut self.find {
+                    f.query.push_str(s.lines().next().unwrap_or(""));
+                    self.find_from_origin();
+                } else if !self.doc.is_read_only() {
+                    self.doc.editor.paste(&s);
                 }
                 Vec::new()
             }
@@ -314,9 +352,24 @@ impl App {
                 self.notice = None;
                 if self.prompt.is_some() {
                     self.prompt_key(k)
+                } else if self.find.is_some() {
+                    self.find_key(k)
                 } else {
                     self.key(k)
                 }
+            }
+            Input::Mouse {
+                kind,
+                col,
+                row,
+                shift,
+            } => {
+                self.mouse(kind, col, row, shift);
+                Vec::new()
+            }
+            Input::Scroll(rows) => {
+                self.doc.editor.scroll(rows);
+                Vec::new()
             }
             Input::Tick => Vec::new(),
             Input::Focus(false) if self.prompt.is_none() => {
@@ -554,35 +607,171 @@ impl App {
         use Key::*;
         let writable = !self.doc.is_read_only();
         let ed = &mut self.doc.editor;
-        match (k.key, k.ctrl) {
-            (Left, false) => ed.move_cursor(Motion::Left),
-            (Right, false) => ed.move_cursor(Motion::Right),
-            (Left, true) => ed.move_cursor(Motion::WordLeft),
-            (Right, true) => ed.move_cursor(Motion::WordRight),
-            (Up, _) => ed.move_cursor(Motion::Up),
-            (Down, _) => ed.move_cursor(Motion::Down),
-            (Home, false) => ed.move_cursor(Motion::RowStart),
-            (End, false) => ed.move_cursor(Motion::RowEnd),
-            (Home, true) => ed.move_cursor(Motion::DocStart),
-            (End, true) => ed.move_cursor(Motion::DocEnd),
-            (PageUp, _) => ed.move_cursor(Motion::PageUp),
-            (PageDown, _) => ed.move_cursor(Motion::PageDown),
-            (Enter, false) if writable => ed.insert_newline(),
-            (Backspace, false) if writable => ed.backspace(),
-            (Delete, false) if writable => ed.delete(),
-            (Tab, false) if writable => ed.insert("    "),
-            (F(11), _) => return vec![Effect::ToggleFullscreen],
-            (Space, true) if k.shift => self.show_status = !self.show_status,
-            (Char('s'), true) => {
+        let motion = match (k.key, k.ctrl) {
+            (Left, false) => Some(Motion::Left),
+            (Right, false) => Some(Motion::Right),
+            (Left, true) => Some(Motion::WordLeft),
+            (Right, true) => Some(Motion::WordRight),
+            (Up, _) => Some(Motion::Up),
+            (Down, _) => Some(Motion::Down),
+            (Home, false) => Some(Motion::RowStart),
+            (End, false) => Some(Motion::RowEnd),
+            (Home, true) => Some(Motion::DocStart),
+            (End, true) => Some(Motion::DocEnd),
+            (PageUp, _) => Some(Motion::PageUp),
+            (PageDown, _) => Some(Motion::PageDown),
+            _ => None,
+        };
+        if let Some(m) = motion {
+            // Shift with any movement selects.
+            ed.move_cursor(m, k.shift);
+            return Vec::new();
+        }
+        match (k.key, k.ctrl, k.shift) {
+            (Enter, false, _) if writable => ed.insert_newline(),
+            (Backspace, false, _) if writable => ed.backspace(),
+            (Backspace, true, _) if writable => ed.delete_word_left(),
+            (Delete, false, _) if writable => ed.delete(),
+            (Delete, true, _) if writable => ed.delete_word_right(),
+            (Tab, false, false) if writable => ed.insert("    "),
+            (Escape, ..) => {
+                let c = ed.cursor();
+                ed.set_cursor(c);
+            }
+            (F(11), ..) => return vec![Effect::ToggleFullscreen],
+            (Space, true, true) => self.show_status = !self.show_status,
+            (Char('a'), true, _) => ed.select_all(),
+            (Char('c'), true, _) => {
+                if let Some(t) = ed.selected_text() {
+                    return vec![Effect::SetClipboard(t)];
+                }
+            }
+            (Char('x'), true, _) if writable => {
+                if let Some(t) = ed.cut() {
+                    return vec![Effect::SetClipboard(t)];
+                }
+            }
+            (Char('v'), true, _) if writable => return vec![Effect::ReadClipboard],
+            (Char('z'), true, false) if writable => {
+                if !ed.undo() {
+                    self.notice = Some("Nothing to undo.".into());
+                }
+            }
+            (Char('z'), true, true) | (Char('y'), true, _) if writable => {
+                if !ed.redo() {
+                    self.notice = Some("Nothing to redo.".into());
+                }
+            }
+            (Char('f'), true, _) => {
+                let origin = (ed.cursor(), ed.anchor());
+                self.find = Some(Find {
+                    query: String::new(),
+                    origin,
+                    found: true,
+                });
+            }
+            (Char('g'), true, shift) => self.find_next(!shift),
+            (Char('s'), true, _) => {
                 let r = self.save_now();
                 return self.after_save(r, true);
             }
-            (Char('q'), true) => return self.quit(),
-            (Char('=') | Char('+'), true) => return self.change_text_size(1),
-            (Char('-'), true) => return self.change_text_size(-1),
+            (Char('q'), true, _) => return self.quit(),
+            (Char('=') | Char('+'), true, _) => return self.change_text_size(1),
+            (Char('-'), true, _) => return self.change_text_size(-1),
             _ => {}
         }
         Vec::new()
+    }
+
+    // ----- find -----
+
+    /// Search from where find was opened, as the query changes.
+    fn find_from_origin(&mut self) {
+        let Some(f) = &mut self.find else { return };
+        let ed = &mut self.doc.editor;
+        let (c, a) = f.origin;
+        let from = a.map_or(c, |a| a.min(c));
+        match ed.find(&f.query, from, true) {
+            Some(r) => {
+                f.found = true;
+                ed.select(r);
+            }
+            None => {
+                f.found = f.query.is_empty();
+                restore_selection(ed, f.origin);
+            }
+        }
+    }
+
+    fn find_key(&mut self, k: KeyPress) -> Vec<Effect> {
+        let Some(f) = &mut self.find else {
+            return Vec::new();
+        };
+        match (k.key, k.ctrl) {
+            (Key::Escape, _) => {
+                restore_selection(&mut self.doc.editor, f.origin);
+                self.find = None;
+            }
+            (Key::Enter, _) => {
+                if !f.query.is_empty() {
+                    self.last_query = f.query.clone();
+                }
+                self.find = None;
+            }
+            (Key::Backspace, _) => {
+                f.query.pop();
+                self.find_from_origin();
+            }
+            (Key::Char('g'), true) => {
+                if !f.query.is_empty() {
+                    self.last_query = f.query.clone();
+                }
+                self.find_next(!k.shift);
+            }
+            (Key::Char('v'), true) => return vec![Effect::ReadClipboard],
+            _ => {
+                // Any other key closes find at the match and acts as usual.
+                if !f.query.is_empty() {
+                    self.last_query = f.query.clone();
+                }
+                self.find = None;
+                return self.key(k);
+            }
+        }
+        Vec::new()
+    }
+
+    /// Ctrl+G (forward) and Ctrl+Shift+G (back): the next match of the last
+    /// search, wrapping around.
+    fn find_next(&mut self, forward: bool) {
+        let query = self.last_query.clone();
+        if query.is_empty() {
+            self.notice = Some("Nothing to find yet: Ctrl+F searches.".into());
+            return;
+        }
+        let ed = &mut self.doc.editor;
+        let sel = ed.selection().unwrap_or(ed.cursor()..ed.cursor());
+        let from = if forward { sel.end } else { sel.start };
+        match ed.find(&query, from, forward) {
+            Some(r) => ed.select(r),
+            None => self.notice = Some(format!("No matches for \"{query}\".")),
+        }
+    }
+
+    // ----- mouse -----
+
+    fn mouse(&mut self, kind: MouseKind, col: usize, row: usize, shift: bool) {
+        if self.prompt.is_some() || kind == MouseKind::Up {
+            return;
+        }
+        if self.find.is_some() {
+            self.find = None;
+        }
+        let area = text_area(self.cols, self.rows, self.column_limit());
+        let r = row.clamp(area.top, (area.top + area.height).max(1) - 1) - area.top;
+        let x = col.saturating_sub(area.left);
+        let extend = shift || kind == MouseKind::Drag;
+        self.doc.editor.click(r, x, extend);
     }
 
     fn change_text_size(&mut self, delta: isize) -> Vec<Effect> {
@@ -662,6 +851,15 @@ impl App {
             return grid;
         }
         let bottom = rows - 1;
+        if let Some(f) = &self.find {
+            let x = grid.put_str(area.left, bottom, "Find: ", right, Style::DIM);
+            let end = grid.put_str(x, bottom, &f.query, right, Style::default());
+            grid.cursor = Some((end.min(right), bottom));
+            if !f.found {
+                grid.put_str(end + 2, bottom, "no matches", right, Style::DIM);
+            }
+            return grid;
+        }
         let state = self.save_state();
         let left = if let Some(n) = &self.notice {
             Some(n.clone())
@@ -684,6 +882,14 @@ impl App {
             grid.put_str(x, bottom, label, right, Style::default());
         }
         grid
+    }
+}
+
+/// Put the cursor and selection back as they were.
+fn restore_selection(ed: &mut crate::editor::Editor, (cursor, anchor): (usize, Option<usize>)) {
+    match anchor {
+        Some(a) => ed.select(a..cursor),
+        None => ed.set_cursor(cursor),
     }
 }
 

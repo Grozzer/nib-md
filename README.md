@@ -2,7 +2,7 @@
 
 A small, keyboard-only writing app for Markdown files. It runs on Windows, Linux (including 64-bit Raspberry Pi OS) and macOS.
 
-**Status: milestone 2 of 6.** You can open a file, type, move around, and your work is saved safely (see below). Selection, copy and paste, undo, file lists and Markdown styling come in later milestones.
+**Status: milestone 3 of 6.** You can open a file, write and edit it with selection, copy and paste, undo, find and the mouse, and your work is saved safely (see below). File lists, projects and Markdown styling come in later milestones.
 
 ## Build and run
 
@@ -25,13 +25,22 @@ On Linux you also need the usual windowing development packages (for example `li
 | Home / End | Start / end of the wrapped line |
 | Ctrl+Home / End | Start / end of the file |
 | Page Up / Down | One screen |
+| Shift + any movement | Select (Ctrl+Shift+Left / Right selects a word at a time) |
+| Ctrl+A, C, X, V | Select all, copy, cut, paste |
+| Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z | Undo / redo |
+| Ctrl+Backspace / Ctrl+Delete | Delete the previous / next word |
+| Ctrl+F | Find (Enter stays at the match, Esc goes back) |
+| Ctrl+G / Ctrl+Shift+G | Next / previous match |
+| Esc | Clear the selection |
 | Ctrl+S | Save now |
 | Ctrl+Shift+Space | Show or hide the status bar |
 | Ctrl+= / Ctrl+- | Larger / smaller text |
 | F11 | Full screen |
 | Ctrl+Q | Save and quit |
 
-On macOS use Cmd instead of Ctrl, Option+Left/Right to move by word, Cmd+Left/Right for the start and end of a line, Cmd+Shift+Space for the status bar, and Cmd+Ctrl+F for full screen.
+The mouse places the cursor (Shift+click or drag to select) and the wheel scrolls.
+
+On macOS use Cmd instead of Ctrl, Option+Left/Right to move by word (Option+Backspace / Delete for whole words), Cmd+Left/Right for the start and end of a line, Cmd+Shift+Space for the status bar, and Cmd+Ctrl+F for full screen.
 
 ## How your work is kept safe
 

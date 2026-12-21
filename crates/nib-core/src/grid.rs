@@ -108,6 +108,13 @@ impl Grid {
         x
     }
 
+    /// Mark a cell as selected.
+    pub fn set_selected(&mut self, col: usize, row: usize) {
+        if col < self.cols && row < self.rows {
+            self.cells[row * self.cols + col].selected = true;
+        }
+    }
+
     /// Blank a whole row.
     pub fn clear_row(&mut self, row: usize) {
         if row >= self.rows {

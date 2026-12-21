@@ -17,6 +17,25 @@ pub enum Input {
     FileChanged,
     /// The window's close button.
     CloseRequested,
+    /// Text from the clipboard, in answer to [`Effect::ReadClipboard`].
+    Paste(String),
+    /// The left mouse button went down, moved while down, or came up, over
+    /// this cell of the grid.
+    Mouse {
+        kind: MouseKind,
+        col: usize,
+        row: usize,
+        shift: bool,
+    },
+    /// The wheel scrolled this many rows (positive is down).
+    Scroll(isize),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseKind {
+    Down,
+    Drag,
+    Up,
 }
 
 /// A key with modifiers. On macOS the desktop crate has already turned Cmd
@@ -85,6 +104,10 @@ pub enum Effect {
     },
     /// Watch this file for changes made elsewhere (and stop watching any other).
     WatchFile(Option<std::path::PathBuf>),
+    /// Put this text on the clipboard.
+    SetClipboard(String),
+    /// Read the clipboard and send it back as [`Input::Paste`].
+    ReadClipboard,
 }
 
 /// Parse key notation used by `--snapshot --keys` and by tests.

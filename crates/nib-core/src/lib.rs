@@ -12,11 +12,12 @@ pub mod input;
 pub mod recovery;
 pub mod text;
 pub mod time;
+pub mod undo;
 pub mod wrap;
 
 pub use app::App;
 pub use grid::{Cell, Grid, Style};
-pub use input::{Effect, Input, Key, KeyPress, parse_keys};
+pub use input::{Effect, Input, Key, KeyPress, MouseKind, parse_keys};
 
 /// The app's name, in one place so it is easy to change.
 pub const APP_NAME: &str = "Nib";

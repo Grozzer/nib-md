@@ -123,6 +123,31 @@ impl Painter {
         }
     }
 
+    /// The grid cell under pixel (`x`, `y`) of a `width` x `height` buffer that
+    /// holds a `cols` x `rows` grid painted by [`Painter::paint`]. Points
+    /// outside the grid give the nearest cell.
+    pub fn cell_at(
+        &self,
+        (x, y): (f64, f64),
+        (cols, rows): (usize, usize),
+        (width, height): (u32, u32),
+    ) -> (usize, usize) {
+        let m = self.metrics;
+        let ox = width.saturating_sub(cols as u32 * m.cell_w) / 2;
+        let oy = height.saturating_sub(rows as u32 * m.cell_h) / 2;
+        let col = ((x - ox as f64) / m.cell_w as f64).floor().max(0.0) as usize;
+        let row = ((y - oy as f64) / m.cell_h as f64).floor().max(0.0) as usize;
+        (
+            col.min(cols.saturating_sub(1)),
+            row.min(rows.saturating_sub(1)),
+        )
+    }
+
+    /// Cell height in pixels, for turning pixel scrolling into rows.
+    pub fn cell_height(&self) -> u32 {
+        self.metrics.cell_h
+    }
+
     /// How many whole cells fit in a buffer of this size.
     pub fn grid_size(&self, width: u32, height: u32) -> (usize, usize) {
         (

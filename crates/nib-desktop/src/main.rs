@@ -14,11 +14,11 @@ use std::rc::Rc;
 
 use nib_core::disk::{ReadOnlyDisk, RealDisk};
 use nib_core::time::Now;
-use nib_core::{APP_NAME, App, Effect, Input};
+use nib_core::{APP_NAME, App, Effect, Input, MouseKind};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, Ime, StartCause, WindowEvent};
+use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::ModifiersState;
 use winit::window::{Fullscreen, Window, WindowId};
@@ -180,6 +180,10 @@ fn run_window(app: App, clock: Clock, pending: Vec<Effect>) -> Result<(), String
         surface: None,
         mods: ModifiersState::empty(),
         composing: false,
+        clipboard: None,
+        pointer: (0.0, 0.0),
+        dragging: false,
+        scroll_rest: 0.0,
         grid: (0, 0),
         error: None,
     };
@@ -201,6 +205,13 @@ struct Gui {
     window: Option<Rc<Window>>,
     surface: Option<Surface>,
     mods: ModifiersState,
+    /// The system clipboard, opened on first use.
+    clipboard: Option<arboard::Clipboard>,
+    /// Mouse position in physical pixels, and whether the left button is down.
+    pointer: (f64, f64),
+    dragging: bool,
+    /// Part of a row scrolled by a touchpad, not yet sent.
+    scroll_rest: f64,
     /// An IME composition is in progress; its keys are not typing.
     composing: bool,
     /// Grid size last sent to the app.
@@ -229,6 +240,34 @@ impl Gui {
                 now,
             );
         }
+    }
+
+    fn clipboard(&mut self) -> Option<&mut arboard::Clipboard> {
+        if self.clipboard.is_none() {
+            match arboard::Clipboard::new() {
+                Ok(c) => self.clipboard = Some(c),
+                Err(e) => eprintln!("{APP_NAME}: no clipboard: {e}"),
+            }
+        }
+        self.clipboard.as_mut()
+    }
+
+    fn send_mouse(&mut self, kind: MouseKind, event_loop: &ActiveEventLoop) {
+        let Some(window) = &self.window else { return };
+        let size = window.inner_size();
+        let (col, row) = self
+            .painter
+            .cell_at(self.pointer, self.grid, (size.width, size.height));
+        let shift = self.mods.shift_key();
+        self.send(
+            Input::Mouse {
+                kind,
+                col,
+                row,
+                shift,
+            },
+            event_loop,
+        );
     }
 
     fn send(&mut self, input: Input, event_loop: &ActiveEventLoop) {
@@ -268,6 +307,17 @@ impl Gui {
             match effect {
                 Effect::Quit => event_loop.exit(),
                 Effect::WatchFile(p) => self.watch(p),
+                Effect::SetClipboard(text) => {
+                    if let Some(c) = self.clipboard() {
+                        let _ = c.set_text(text);
+                    }
+                }
+                Effect::ReadClipboard => {
+                    let text = self.clipboard().and_then(|c| c.get_text().ok());
+                    if let Some(t) = text.filter(|t| !t.is_empty()) {
+                        self.send(Input::Paste(t), event_loop);
+                    }
+                }
                 Effect::WriteConfig {
                     text,
                     keep_broken_copy,
@@ -433,9 +483,39 @@ impl ApplicationHandler<UserEvent> for Gui {
                 }
                 Ime::Enabled | Ime::Disabled => self.composing = false,
             },
-            WindowEvent::CursorMoved { .. } => {
+            WindowEvent::CursorMoved { position, .. } => {
                 if let Some(w) = &self.window {
                     w.set_cursor_visible(true);
+                }
+                self.pointer = (position.x, position.y);
+                if self.dragging {
+                    self.send_mouse(MouseKind::Drag, event_loop);
+                }
+            }
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Left,
+                ..
+            } => {
+                let kind = if state == ElementState::Pressed {
+                    MouseKind::Down
+                } else {
+                    MouseKind::Up
+                };
+                self.dragging = kind == MouseKind::Down;
+                self.send_mouse(kind, event_loop);
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let rows = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => -y as f64 * 3.0,
+                    MouseScrollDelta::PixelDelta(p) => -p.y / self.painter.cell_height() as f64,
+                };
+                // Keep fractions from touchpads until they add up to a row.
+                self.scroll_rest += rows;
+                let whole = self.scroll_rest.trunc();
+                self.scroll_rest -= whole;
+                if whole != 0.0 {
+                    self.send(Input::Scroll(whole as isize), event_loop);
                 }
             }
             _ => {}

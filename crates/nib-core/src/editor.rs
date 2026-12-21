@@ -1,11 +1,14 @@
-//! The text being edited: rope, cursor, movement, scrolling and drawing the
-//! text area into a grid.
+//! The text being edited: rope, cursor and selection, undo, movement,
+//! scrolling, find, and drawing the text area into a grid.
+
+use std::ops::Range;
 
 use ropey::Rope;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::grid::{Grid, Style};
 use crate::text::{self, grapheme_width};
+use crate::undo::{Edit, EditKind, History, Selection};
 use crate::wrap::Wrapped;
 
 /// A visual row: logical line and row within its soft wrap.
@@ -39,6 +42,8 @@ pub struct Editor {
     newline: &'static str,
     /// Char index, always on a grapheme boundary.
     cursor: usize,
+    /// The other end of the selection, if there is one.
+    anchor: Option<usize>,
     /// At a soft-wrap boundary, show the cursor at the end of the earlier row.
     upstream: bool,
     /// Column that Up and Down try to keep.
@@ -49,6 +54,9 @@ pub struct Editor {
     height: usize,
     /// Goes up with every change to the text.
     version: u64,
+    history: History,
+    /// Time of the current input, for grouping undo steps.
+    now_ms: u64,
 }
 
 impl Editor {
@@ -57,12 +65,15 @@ impl Editor {
             rope: Rope::from_str(text),
             newline: detect_newline(text),
             cursor: 0,
+            anchor: None,
             upstream: false,
             preferred_x: None,
             top: VRow { line: 0, row: 0 },
             width: 64,
             height: 20,
             version: 0,
+            history: History::default(),
+            now_ms: 0,
         }
     }
 
@@ -71,8 +82,14 @@ impl Editor {
         self.version
     }
 
+    /// The time of the input being handled, for grouping typing into undo steps.
+    pub fn set_now(&mut self, ms: u64) {
+        self.now_ms = ms;
+    }
+
     /// Replace all the text (a reload), keeping the cursor on the same line
-    /// and column where that still exists. Counts as a change.
+    /// and column where that still exists. Counts as a change, and clears the
+    /// undo history.
     pub fn replace_text(&mut self, text: &str) {
         let line = self.rope.char_to_line(self.cursor);
         let col = self.cursor - self.rope.line_to_char(line);
@@ -82,6 +99,7 @@ impl Editor {
         let len = text::line_content(&self.rope, line).chars().count();
         let pos = self.rope.line_to_char(line) + col.min(len);
         self.version += 1;
+        self.history.clear();
         self.set_cursor(pos);
     }
 
@@ -101,16 +119,24 @@ impl Editor {
         self.newline
     }
 
-    /// Place the cursor, snapping back to a grapheme boundary if needed.
-    pub fn set_cursor(&mut self, pos: usize) {
-        let mut pos = pos.min(self.rope.len_chars());
+    /// Snap a position back to a grapheme boundary.
+    fn snap(&self, pos: usize) -> usize {
+        let pos = pos.min(self.rope.len_chars());
         let s = self.rope.slice(..);
-        if !text::is_grapheme_boundary(s, pos) {
-            pos = text::prev_grapheme(s, pos);
+        if text::is_grapheme_boundary(s, pos) {
+            pos
+        } else {
+            text::prev_grapheme(s, pos)
         }
-        self.cursor = pos;
+    }
+
+    /// Place the cursor, clearing the selection.
+    pub fn set_cursor(&mut self, pos: usize) {
+        self.cursor = self.snap(pos);
+        self.anchor = None;
         self.upstream = false;
         self.preferred_x = None;
+        self.history.close();
         self.ensure_visible();
     }
 
@@ -125,41 +151,143 @@ impl Editor {
         self.top
     }
 
+    // ----- selection -----
+
+    /// The selected range, if any.
+    pub fn selection(&self) -> Option<Range<usize>> {
+        let a = self.anchor?;
+        (a != self.cursor).then(|| a.min(self.cursor)..a.max(self.cursor))
+    }
+
+    /// The selection anchor, if a selection was started.
+    pub fn anchor(&self) -> Option<usize> {
+        self.anchor
+    }
+
+    pub fn selected_text(&self) -> Option<String> {
+        self.selection().map(|r| self.rope.slice(r).to_string())
+    }
+
+    /// Select `range`, with the cursor at its end.
+    pub fn select(&mut self, range: Range<usize>) {
+        let start = self.snap(range.start);
+        let end = self.snap(range.end);
+        self.anchor = Some(start);
+        self.cursor = end;
+        self.upstream = false;
+        self.preferred_x = None;
+        self.history.close();
+        self.ensure_visible();
+    }
+
+    pub fn select_all(&mut self) {
+        self.select(0..self.rope.len_chars());
+    }
+
+    fn selection_state(&self) -> Selection {
+        (self.cursor, self.anchor)
+    }
+
     // ----- editing -----
 
-    /// Insert typed or pasted text at the cursor. Line breaks of any kind become
-    /// this file's line break.
+    /// Replace `range` with `text`, recording it for undo. The cursor ends after
+    /// the new text and the selection is cleared.
+    fn replace(&mut self, range: Range<usize>, text: &str, kind: EditKind) {
+        if range.is_empty() && text.is_empty() {
+            return;
+        }
+        let before = self.selection_state();
+        let removed = self.rope.slice(range.clone()).to_string();
+        self.rope.remove(range.clone());
+        self.rope.insert(range.start, text);
+        self.cursor = range.start + text.chars().count();
+        self.anchor = None;
+        let edit = Edit {
+            at: range.start,
+            removed,
+            inserted: text.to_string(),
+        };
+        self.history
+            .record(edit, kind, before, self.selection_state(), self.now_ms);
+        self.after_edit();
+    }
+
+    /// Insert typed text at the cursor, replacing any selection. Line breaks of
+    /// any kind become this file's line break.
     pub fn insert(&mut self, s: &str) {
         let s = normalize_newlines(s, self.newline);
         if s.is_empty() {
             return;
         }
-        self.rope.insert(self.cursor, &s);
-        self.cursor += s.chars().count();
-        self.after_edit();
+        let range = match self.selection() {
+            Some(r) => {
+                self.history.close();
+                r
+            }
+            None => self.cursor..self.cursor,
+        };
+        self.replace(range, &s, EditKind::Typing);
+    }
+
+    /// Insert pasted text as one undo step.
+    pub fn paste(&mut self, s: &str) {
+        let s = normalize_newlines(s, self.newline);
+        let range = self.selection().unwrap_or(self.cursor..self.cursor);
+        self.replace(range, &s, EditKind::Other);
+    }
+
+    /// Remove the selection and return it (for cut).
+    pub fn cut(&mut self) -> Option<String> {
+        let r = self.selection()?;
+        let text = self.rope.slice(r.clone()).to_string();
+        self.replace(r, "", EditKind::Other);
+        Some(text)
     }
 
     pub fn insert_newline(&mut self) {
         self.insert(self.newline);
     }
 
+    /// Delete the selection, or the grapheme before the cursor.
     pub fn backspace(&mut self) {
+        if let Some(r) = self.selection() {
+            self.history.close();
+            return self.replace(r, "", EditKind::Deleting);
+        }
         if self.cursor == 0 {
             return;
         }
         let start = text::prev_grapheme(self.rope.slice(..), self.cursor);
-        self.rope.remove(start..self.cursor);
-        self.cursor = start;
-        self.after_edit();
+        self.replace(start..self.cursor, "", EditKind::Deleting);
     }
 
+    /// Delete the selection, or the grapheme after the cursor.
     pub fn delete(&mut self) {
+        if let Some(r) = self.selection() {
+            self.history.close();
+            return self.replace(r, "", EditKind::Deleting);
+        }
         if self.cursor >= self.rope.len_chars() {
             return;
         }
         let end = text::next_grapheme(self.rope.slice(..), self.cursor);
-        self.rope.remove(self.cursor..end);
-        self.after_edit();
+        self.replace(self.cursor..end, "", EditKind::Deleting);
+    }
+
+    /// Ctrl+Backspace: delete the selection, or back to the start of the word.
+    pub fn delete_word_left(&mut self) {
+        let range = self
+            .selection()
+            .unwrap_or_else(|| self.word_left_pos()..self.cursor);
+        self.replace(range, "", EditKind::Other);
+    }
+
+    /// Ctrl+Delete: delete the selection, or up to the start of the next word.
+    pub fn delete_word_right(&mut self) {
+        let range = self
+            .selection()
+            .unwrap_or_else(|| self.cursor..self.word_right_pos());
+        self.replace(range, "", EditKind::Other);
     }
 
     fn after_edit(&mut self) {
@@ -169,9 +297,61 @@ impl Editor {
         self.ensure_visible();
     }
 
+    /// Undo the last step. Returns false if there was nothing to undo.
+    pub fn undo(&mut self) -> bool {
+        let Some(g) = self.history.take_undo() else {
+            return false;
+        };
+        for e in g.edits.iter().rev() {
+            let end = e.at + e.inserted.chars().count();
+            self.rope.remove(e.at..end);
+            self.rope.insert(e.at, &e.removed);
+        }
+        (self.cursor, self.anchor) = g.before;
+        self.after_edit();
+        true
+    }
+
+    /// Redo the last undone step. Returns false if there was nothing to redo.
+    pub fn redo(&mut self) -> bool {
+        let Some(g) = self.history.take_redo() else {
+            return false;
+        };
+        for e in &g.edits {
+            let end = e.at + e.removed.chars().count();
+            self.rope.remove(e.at..end);
+            self.rope.insert(e.at, &e.inserted);
+        }
+        (self.cursor, self.anchor) = g.after;
+        self.after_edit();
+        true
+    }
+
     // ----- movement -----
 
-    pub fn move_cursor(&mut self, m: Motion) {
+    /// Move the cursor. With `extend`, the selection grows or shrinks (Shift);
+    /// without it, any selection is cleared, and Left or Right go to its start
+    /// or end.
+    pub fn move_cursor(&mut self, m: Motion, extend: bool) {
+        self.history.close();
+        if extend {
+            self.anchor.get_or_insert(self.cursor);
+        } else if let Some(sel) = self.selection() {
+            self.anchor = None;
+            if matches!(m, Motion::Left | Motion::Right) {
+                self.cursor = if m == Motion::Left {
+                    sel.start
+                } else {
+                    sel.end
+                };
+                self.upstream = false;
+                self.preferred_x = None;
+                self.ensure_visible();
+                return;
+            }
+        } else {
+            self.anchor = None;
+        }
         let keep_x = matches!(
             m,
             Motion::Up | Motion::Down | Motion::PageUp | Motion::PageDown
@@ -216,8 +396,14 @@ impl Editor {
                 self.cursor = self.rope.len_chars();
                 self.upstream = false;
             }
-            Motion::WordLeft => self.word_left(),
-            Motion::WordRight => self.word_right(),
+            Motion::WordLeft => {
+                self.cursor = self.word_left_pos();
+                self.upstream = false;
+            }
+            Motion::WordRight => {
+                self.cursor = self.word_right_pos();
+                self.upstream = false;
+            }
         }
         self.ensure_visible();
     }
@@ -242,26 +428,29 @@ impl Editor {
         self.upstream = upstream;
     }
 
-    fn word_right(&mut self) {
+    /// The start of the next word, or the end of the line (then the next line).
+    fn word_right_pos(&self) -> usize {
         let line = self.rope.char_to_line(self.cursor);
         let content = text::line_content(&self.rope, line);
         let start = self.line_start(line);
         let byte = text::byte_of_char(&content, self.cursor - start);
         if byte >= content.len() {
             if line + 1 < self.rope.len_lines() {
-                self.cursor = self.line_start(line + 1);
+                self.line_start(line + 1)
+            } else {
+                self.cursor
             }
         } else {
             let target = content
                 .split_word_bound_indices()
                 .find(|&(b, seg)| b > byte && is_word(seg))
                 .map_or(content.len(), |(b, _)| b);
-            self.cursor = start + text::chars_before(&content, target);
+            start + text::chars_before(&content, target)
         }
-        self.upstream = false;
     }
 
-    fn word_left(&mut self) {
+    /// The start of this or the previous word, or the end of the previous line.
+    fn word_left_pos(&self) -> usize {
         let line = self.rope.char_to_line(self.cursor);
         let content = text::line_content(&self.rope, line);
         let start = self.line_start(line);
@@ -269,7 +458,9 @@ impl Editor {
         if byte == 0 {
             if line > 0 {
                 let prev = text::line_content(&self.rope, line - 1);
-                self.cursor = self.line_start(line - 1) + prev.chars().count();
+                self.line_start(line - 1) + prev.chars().count()
+            } else {
+                0
             }
         } else {
             let target = content
@@ -277,9 +468,78 @@ impl Editor {
                 .rev()
                 .find(|&(b, seg)| b < byte && is_word(seg))
                 .map_or(0, |(b, _)| b);
-            self.cursor = start + text::chars_before(&content, target);
+            start + text::chars_before(&content, target)
         }
+    }
+
+    // ----- mouse -----
+
+    /// The text position shown at row `screen_row` of the text area, column `x`.
+    pub fn pos_at(&self, screen_row: usize, x: usize) -> usize {
+        let mut v = self.top;
+        for _ in 0..screen_row {
+            match self.step_down(v) {
+                Some(n) => v = n,
+                None => return self.rope.len_chars(),
+            }
+        }
+        let w = self.wrapped(v.line);
+        let (byte, _) = w.byte_at_x(v.row, x);
+        self.line_start(v.line) + text::chars_before(&w.content, byte)
+    }
+
+    /// A click: place the cursor there, or with `extend` (Shift, or dragging)
+    /// move the selection's end there.
+    pub fn click(&mut self, screen_row: usize, x: usize, extend: bool) {
+        let pos = self.pos_at(screen_row, x);
+        self.history.close();
+        if extend {
+            self.anchor.get_or_insert(self.cursor);
+        } else {
+            self.anchor = None;
+        }
+        self.cursor = pos;
         self.upstream = false;
+        self.preferred_x = None;
+        self.ensure_visible();
+    }
+
+    /// Scroll the view by `rows` (negative is up) without moving the cursor.
+    pub fn scroll(&mut self, rows: isize) {
+        self.top = self.step_n(self.top, rows);
+    }
+
+    // ----- find -----
+
+    /// Find `query` (case-insensitive) starting at `from`, forwards or
+    /// backwards, wrapping around. Matches never split a grapheme.
+    pub fn find(&self, query: &str, from: usize, forward: bool) -> Option<Range<usize>> {
+        let needle: Vec<char> = query.chars().map(fold).collect();
+        if needle.is_empty() {
+            return None;
+        }
+        let hay: Vec<char> = self.rope.chars().map(fold).collect();
+        let n = needle.len();
+        if n > hay.len() {
+            return None;
+        }
+        let last = hay.len() - n;
+        let s = self.rope.slice(..);
+        let hit = |i: usize| {
+            hay[i..i + n] == needle[..]
+                && text::is_grapheme_boundary(s, i)
+                && text::is_grapheme_boundary(s, i + n)
+        };
+        let from = from.min(last + 1);
+        let found = if forward {
+            (from..=last).chain(0..from.min(last + 1)).find(|&i| hit(i))
+        } else {
+            (0..from.min(last + 1))
+                .rev()
+                .chain((from.min(last + 1)..=last).rev())
+                .find(|&i| hit(i))
+        };
+        found.map(|i| i..i + n)
     }
 
     // ----- layout -----
@@ -403,6 +663,7 @@ impl Editor {
     /// Draw the visible text into `grid`, starting at cell (`left`, `top_row`).
     pub fn draw(&self, grid: &mut Grid, left: usize, top_row: usize) {
         let (cur, cur_x, _) = self.place();
+        let sel = self.selection().unwrap_or(0..0);
         let mut v = self.top;
         let mut wrapped = self.wrapped(v.line);
         for screen_row in 0..self.height {
@@ -419,25 +680,40 @@ impl Editor {
             }
             let y = top_row + screen_row;
             let range = wrapped.rows[v.row].clone();
+            let mut pos =
+                self.line_start(v.line) + text::chars_before(&wrapped.content, range.start);
             let mut x = 0;
             for g in wrapped.content[range].graphemes(true) {
                 let w = grapheme_width(g);
                 if x + w > self.width {
                     break;
                 }
-                if g == "\t" {
-                    // Tabs show as blank cells.
-                    x += w;
-                    continue;
+                if g != "\t" {
+                    grid.put(left + x, y, g, w, Style::default());
                 }
-                grid.put(left + x, y, g, w, Style::default());
+                if sel.contains(&pos) {
+                    for i in 0..w {
+                        grid.set_selected(left + x + i, y);
+                    }
+                }
+                pos += g.chars().count();
                 x += w;
+            }
+            // A selected line break shows as one selected cell after the text.
+            let last_row = v.row + 1 == wrapped.rows.len();
+            if last_row && sel.contains(&pos) && pos < self.rope.len_chars() && x < self.width {
+                grid.set_selected(left + x, y);
             }
             if v == cur {
                 grid.cursor = Some((left + cur_x.min(self.width), y));
             }
         }
     }
+}
+
+/// Simple case folding that keeps one char per char, so positions line up.
+fn fold(c: char) -> char {
+    c.to_lowercase().next().unwrap_or(c)
 }
 
 fn is_word(seg: &str) -> bool {
@@ -477,14 +753,14 @@ mod tests {
     fn typing_and_deleting_whole_graphemes() {
         let mut e = ed("", 20, 5);
         e.insert(&format!("a{E_ACUTE}{ASTRONAUT}b"));
-        e.move_cursor(Motion::Left);
+        e.move_cursor(Motion::Left, false);
         e.backspace();
         assert_eq!(e.text(), format!("a{E_ACUTE}b"));
         e.backspace();
         assert_eq!(e.text(), "ab");
-        e.move_cursor(Motion::DocStart);
+        e.move_cursor(Motion::DocStart, false);
         e.insert(E_ACUTE);
-        e.move_cursor(Motion::Left);
+        e.move_cursor(Motion::Left, false);
         e.delete();
         assert_eq!(e.text(), "ab");
     }
@@ -499,9 +775,9 @@ mod tests {
     #[test]
     fn crlf_is_one_step_and_enter_keeps_the_file_style() {
         let mut e = ed("ab\r\ncd", 20, 5);
-        e.move_cursor(Motion::Right);
-        e.move_cursor(Motion::Right);
-        e.move_cursor(Motion::Right);
+        e.move_cursor(Motion::Right, false);
+        e.move_cursor(Motion::Right, false);
+        e.move_cursor(Motion::Right, false);
         assert_eq!(e.cursor(), 4);
         e.backspace();
         assert_eq!(e.text(), "abcd");
@@ -522,22 +798,22 @@ mod tests {
     fn up_and_down_follow_wrapped_rows_and_remember_the_column() {
         // Rows at width 10: "the boats " / "had " / "already " / "gone"
         let mut e = ed("the boats had already gone\nshort\nlonger line", 10, 10);
-        e.move_cursor(Motion::Right);
-        e.move_cursor(Motion::Right);
-        e.move_cursor(Motion::Right); // x = 3
-        e.move_cursor(Motion::Down);
+        e.move_cursor(Motion::Right, false);
+        e.move_cursor(Motion::Right, false);
+        e.move_cursor(Motion::Right, false); // x = 3
+        e.move_cursor(Motion::Down, false);
         assert_eq!(e.place().0, VRow { line: 0, row: 1 });
         assert_eq!(e.place().1, 3); // after "had"
-        e.move_cursor(Motion::Down);
-        e.move_cursor(Motion::Down);
+        e.move_cursor(Motion::Down, false);
+        e.move_cursor(Motion::Down, false);
         assert_eq!(e.place().0, VRow { line: 0, row: 3 });
-        e.move_cursor(Motion::Down);
+        e.move_cursor(Motion::Down, false);
         assert_eq!(e.place().0, VRow { line: 1, row: 0 });
-        e.move_cursor(Motion::Down);
+        e.move_cursor(Motion::Down, false);
         assert_eq!((e.place().0, e.place().1), (VRow { line: 2, row: 0 }, 3));
-        e.move_cursor(Motion::Down); // "longer line" wraps to "longer " / "line"
+        e.move_cursor(Motion::Down, false); // "longer line" wraps to "longer " / "line"
         assert_eq!((e.place().0, e.place().1), (VRow { line: 2, row: 1 }, 3));
-        e.move_cursor(Motion::Down);
+        e.move_cursor(Motion::Down, false);
         assert_eq!(e.cursor(), e.rope().len_chars());
     }
 
@@ -545,10 +821,10 @@ mod tests {
     fn down_into_a_short_wrapped_row_sits_at_its_end() {
         let mut e = ed("abcdefgh ijklmnop\nx", 9, 10);
         // Row 0 "abcdefgh ", row 1 "ijklmnop".
-        e.move_cursor(Motion::Down);
-        e.move_cursor(Motion::RowEnd);
+        e.move_cursor(Motion::Down, false);
+        e.move_cursor(Motion::RowEnd, false);
         assert_eq!(e.place().1, 8);
-        e.move_cursor(Motion::Up);
+        e.move_cursor(Motion::Up, false);
         assert_eq!(e.place().0, VRow { line: 0, row: 0 });
         assert_eq!(e.place().1, 8);
     }
@@ -556,35 +832,35 @@ mod tests {
     #[test]
     fn home_and_end_use_the_wrapped_row() {
         let mut e = ed("abcd efgh", 5, 5);
-        e.move_cursor(Motion::RowEnd);
+        e.move_cursor(Motion::RowEnd, false);
         assert_eq!(e.cursor(), 5);
         assert_eq!(e.place().0.row, 0);
         assert_eq!(e.place().1, 5);
-        e.move_cursor(Motion::Right);
-        e.move_cursor(Motion::RowStart);
+        e.move_cursor(Motion::Right, false);
+        e.move_cursor(Motion::RowStart, false);
         assert_eq!(e.cursor(), 5);
         assert_eq!(e.place().0.row, 1);
-        e.move_cursor(Motion::RowEnd);
+        e.move_cursor(Motion::RowEnd, false);
         assert_eq!(e.cursor(), 9);
     }
 
     #[test]
     fn word_movement() {
         let mut e = ed("hello, big world\nnext", 40, 5);
-        e.move_cursor(Motion::WordRight);
+        e.move_cursor(Motion::WordRight, false);
         assert_eq!(e.cursor(), 7);
-        e.move_cursor(Motion::WordRight);
+        e.move_cursor(Motion::WordRight, false);
         assert_eq!(e.cursor(), 11);
-        e.move_cursor(Motion::WordRight);
+        e.move_cursor(Motion::WordRight, false);
         assert_eq!(e.cursor(), 16);
-        e.move_cursor(Motion::WordRight);
+        e.move_cursor(Motion::WordRight, false);
         assert_eq!(e.cursor(), 17);
-        e.move_cursor(Motion::WordLeft);
+        e.move_cursor(Motion::WordLeft, false);
         assert_eq!(e.cursor(), 16);
-        e.move_cursor(Motion::WordLeft);
+        e.move_cursor(Motion::WordLeft, false);
         assert_eq!(e.cursor(), 11);
-        e.move_cursor(Motion::WordLeft);
-        e.move_cursor(Motion::WordLeft);
+        e.move_cursor(Motion::WordLeft, false);
+        e.move_cursor(Motion::WordLeft, false);
         assert_eq!(e.cursor(), 0);
     }
 
@@ -593,17 +869,17 @@ mod tests {
         let text: String = (0..30).map(|i| format!("line {i}\n")).collect();
         let mut e = ed(&text, 20, 5);
         for _ in 0..4 {
-            e.move_cursor(Motion::Down);
+            e.move_cursor(Motion::Down, false);
         }
         // Cursor on line 4 with 5 rows: line 4 must not be the last row shown.
         assert_eq!(e.top(), VRow { line: 1, row: 0 });
-        e.move_cursor(Motion::DocEnd);
+        e.move_cursor(Motion::DocEnd, false);
         assert_eq!(e.top(), VRow { line: 27, row: 0 });
-        e.move_cursor(Motion::Up);
-        e.move_cursor(Motion::Up);
-        e.move_cursor(Motion::Up);
+        e.move_cursor(Motion::Up, false);
+        e.move_cursor(Motion::Up, false);
+        e.move_cursor(Motion::Up, false);
         assert_eq!(e.top(), VRow { line: 26, row: 0 });
-        e.move_cursor(Motion::DocStart);
+        e.move_cursor(Motion::DocStart, false);
         assert_eq!(e.top(), VRow { line: 0, row: 0 });
     }
 
@@ -611,11 +887,11 @@ mod tests {
     fn page_down_moves_a_screen() {
         let text: String = (0..30).map(|i| format!("line {i}\n")).collect();
         let mut e = ed(&text, 20, 5);
-        e.move_cursor(Motion::PageDown);
+        e.move_cursor(Motion::PageDown, false);
         assert_eq!(e.place().0.line, 4);
-        e.move_cursor(Motion::PageDown);
+        e.move_cursor(Motion::PageDown, false);
         assert_eq!(e.place().0.line, 8);
-        e.move_cursor(Motion::PageUp);
+        e.move_cursor(Motion::PageUp, false);
         assert_eq!(e.place().0.line, 4);
     }
 }
