@@ -1,4 +1,10 @@
 //! Paints a core [`Grid`] into a pixel buffer.
+//!
+//! Geometry is worked out on the font's design grid: a cell is 7 x 14 "dots"
+//! (Departure Mono's pixels at its native 11 px), and one dot is `cell_h / 14`
+//! physical pixels. Dot edges are rounded down to whole pixels, so at whole
+//! scales every dot is the same size and at in-between scales dots are blocks
+//! of the two nearest sizes. Text stays sharp either way.
 
 use std::collections::HashMap;
 
@@ -7,11 +13,17 @@ use nib_core::{Cell, Grid};
 
 use crate::theme::{Theme, mix};
 
+/// Rows of dots in a cell, and the row of the baseline (counted from the top).
+const CELL_DOTS_H: i32 = 14;
+const BASELINE_DOT: i32 = 11;
+/// Columns of dots in a cell.
+const CELL_DOTS_W: i32 = 7;
+
 /// A bundled monospace font.
 pub struct FontFace {
     font: Font,
-    /// For a pixel font: the size its pixels are designed for. It is drawn only
-    /// at whole multiples of this size, without smoothing.
+    /// For a pixel font: the size its pixels are designed for. It is rasterised
+    /// at this size and its pixels are drawn as dots, without smoothing.
     native_px: Option<f32>,
 }
 
@@ -30,16 +42,29 @@ impl FontFace {
 }
 
 /// Cell and glyph geometry in physical pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Metrics {
     pub cell_w: u32,
     pub cell_h: u32,
-    /// Size of one font pixel (pixel fonts), or 1.
-    pub scale: u32,
+    /// Physical pixels per dot.
+    pub dot: f32,
     /// Font size the glyphs are rasterised at.
-    pub px: u32,
+    pub px: f32,
     /// Distance from the top of a cell to the baseline.
-    pub baseline: u32,
+    pub baseline: i32,
+}
+
+impl Metrics {
+    /// Pixel offset of dot edge `i` from the cell's edge.
+    fn at(&self, i: i32) -> i32 {
+        (i as f32 * self.dot + 1e-3).floor() as i32
+    }
+
+    /// Start and length in pixels of dot `i`, never less than one pixel long.
+    fn span(&self, i: i32) -> (i32, i32) {
+        let a = self.at(i);
+        (a, (self.at(i + 1) - a).max(1))
+    }
 }
 
 struct Glyph {
@@ -76,8 +101,10 @@ impl Painter {
     pub fn set_cell_height(&mut self, cell_h: u32) {
         let m = compute_metrics(&self.face, cell_h);
         if m != self.metrics {
+            if m.px != self.metrics.px {
+                self.glyphs.clear();
+            }
             self.metrics = m;
-            self.glyphs.clear();
         }
     }
 
@@ -91,7 +118,7 @@ impl Painter {
 
     fn glyph(&mut self, c: char) -> Option<&Glyph> {
         let face = &self.face;
-        let px = self.metrics.px as f32;
+        let px = self.metrics.px;
         self.glyphs
             .entry(c)
             .or_insert_with(|| {
@@ -140,9 +167,9 @@ impl Painter {
         if let Some((col, row)) = grid.cursor {
             let x = ox + (col as u32 * m.cell_w) as i32;
             let y = oy + (row as u32 * m.cell_h) as i32;
-            let thick = m.scale.max(2) as i32;
-            let top = y + (m.baseline + m.scale) as i32;
-            canvas.fill(x, top, m.cell_w as i32, thick, theme.text);
+            // An underscore one dot below the baseline, at least two pixels thick.
+            let (top, h) = m.span(BASELINE_DOT + 1);
+            canvas.fill(x, y + top, m.cell_w as i32, h.max(2), theme.text);
         }
     }
 
@@ -164,65 +191,67 @@ impl Painter {
         } else {
             theme.text
         };
-        let baseline = y + m.baseline as i32;
         if !cell.text.is_empty() {
             // Draw every char of the grapheme at the same origin, so combining
             // marks land on their base letter. Any missing char gives a box.
             let missing = cell.text.chars().any(|c| self.glyph(c).is_none());
             if missing {
-                let s = m.scale as i32;
-                canvas.outline(x + s, y + s, w - 2 * s, m.cell_h as i32 - 2 * s, s, fg);
+                let inset = m.at(1);
+                let t = (m.dot.floor() as i32).max(1);
+                canvas.outline(
+                    x + inset,
+                    y + inset,
+                    w - 2 * inset,
+                    m.cell_h as i32 - 2 * inset,
+                    t,
+                    fg,
+                );
             } else {
                 let offsets: &[i32] = if cell.style.bold { &[0, 1] } else { &[0] };
+                let pixel_font = self.face.native_px.is_some();
                 for c in cell.text.chars() {
-                    let pixel_font = self.face.native_px.is_some();
                     let g = self.glyph(c).expect("checked above");
                     for &dx in offsets {
-                        draw_glyph(
-                            canvas,
-                            g,
-                            x + dx,
-                            baseline,
-                            m.scale as i32,
-                            pixel_font,
+                        let pen = Pen {
+                            x: x + dx,
+                            y,
                             fg,
                             bg,
-                        );
+                        };
+                        if pixel_font {
+                            draw_dots(canvas, g, &m, pen);
+                        } else {
+                            draw_smooth(canvas, g, &m, pen);
+                        }
                     }
                 }
             }
         }
-        let s = m.scale as i32;
         if cell.style.underline {
-            canvas.fill(x, baseline + s, w, s, fg);
+            let (top, h) = m.span(BASELINE_DOT + 1);
+            canvas.fill(x, y + top, w, h, fg);
         }
         if cell.style.strike {
-            canvas.fill(x, baseline - 3 * s, w, s, fg);
+            let (top, h) = m.span(BASELINE_DOT - 3);
+            canvas.fill(x, y + top, w, h, fg);
         }
     }
 }
 
 fn compute_metrics(face: &FontFace, cell_h: u32) -> Metrics {
-    let cell_h = cell_h.max(1);
+    let cell_h = cell_h.max(CELL_DOTS_H as u32 / 2);
+    let dot = cell_h as f32 / CELL_DOTS_H as f32;
+    let mut m = Metrics {
+        cell_w: 0,
+        cell_h,
+        dot,
+        px: 0.0,
+        baseline: 0,
+    };
+    m.cell_w = m.at(CELL_DOTS_W).max(1) as u32;
+    m.baseline = m.at(BASELINE_DOT);
     match face.native_px {
-        Some(native) => {
-            let lm = face
-                .font
-                .horizontal_line_metrics(native)
-                .expect("font has horizontal metrics");
-            let glyph_h = (lm.ascent - lm.descent).round() as u32;
-            let advance = face.font.metrics('M', native).advance_width.round() as u32;
-            let scale = (cell_h / glyph_h).max(1);
-            let cell_h = cell_h.max(glyph_h * scale);
-            let pad = (cell_h - glyph_h * scale) / 2;
-            Metrics {
-                cell_w: advance * scale,
-                cell_h,
-                scale,
-                px: native as u32,
-                baseline: pad + lm.ascent.round() as u32 * scale,
-            }
-        }
+        Some(native) => m.px = native,
         None => {
             // Outline fonts: fit ascent + descent into about 80% of the cell.
             let probe = 100.0;
@@ -230,51 +259,46 @@ fn compute_metrics(face: &FontFace, cell_h: u32) -> Metrics {
                 .font
                 .horizontal_line_metrics(probe)
                 .expect("font has horizontal metrics");
-            let px = (cell_h as f32 * 0.8 * probe / (lm.ascent - lm.descent))
-                .floor()
-                .max(1.0);
-            let lm = face
-                .font
-                .horizontal_line_metrics(px)
-                .expect("font has horizontal metrics");
-            let advance = face.font.metrics('M', px).advance_width.round().max(1.0) as u32;
-            let glyph_h = (lm.ascent - lm.descent).round() as u32;
-            let pad = cell_h.saturating_sub(glyph_h) / 2;
-            Metrics {
-                cell_w: advance,
-                cell_h,
-                scale: (cell_h / 24).max(1),
-                px: px as u32,
-                baseline: pad + lm.ascent.round() as u32,
+            m.px = (cell_h as f32 * 0.8 * probe / (lm.ascent - lm.descent)).max(1.0);
+            m.cell_w = face.font.metrics('M', m.px).advance_width.round().max(1.0) as u32;
+        }
+    }
+    m
+}
+
+#[derive(Clone, Copy)]
+struct Pen {
+    x: i32,
+    y: i32,
+    fg: u32,
+    bg: u32,
+}
+
+/// Draw a pixel-font glyph: each of its pixels becomes one dot.
+fn draw_dots(canvas: &mut Canvas, g: &Glyph, m: &Metrics, pen: Pen) {
+    // Row of the glyph bitmap's top edge, counted in dots from the cell top.
+    let top_dot = BASELINE_DOT - (g.ymin + g.height as i32);
+    for gy in 0..g.height {
+        let (py, ph) = m.span(top_dot + gy as i32);
+        for gx in 0..g.width {
+            if g.coverage[gy * g.width + gx] == 0 {
+                continue;
             }
+            let (px, pw) = m.span(g.xmin + gx as i32);
+            canvas.fill(pen.x + px, pen.y + py, pw, ph, pen.fg);
         }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn draw_glyph(
-    canvas: &mut Canvas,
-    g: &Glyph,
-    x: i32,
-    baseline: i32,
-    scale: i32,
-    pixel_font: bool,
-    fg: u32,
-    bg: u32,
-) {
-    let top = baseline - (g.ymin + g.height as i32) * scale;
+/// Draw an outline-font glyph with its own smoothing, on the baseline.
+fn draw_smooth(canvas: &mut Canvas, g: &Glyph, m: &Metrics, pen: Pen) {
+    let top = pen.y + m.baseline - (g.ymin + g.height as i32);
     for gy in 0..g.height {
         for gx in 0..g.width {
             let a = g.coverage[gy * g.width + gx];
-            if a == 0 {
-                continue;
-            }
-            let px = x + (g.xmin + gx as i32) * scale;
-            let py = top + gy as i32 * scale;
-            if pixel_font {
-                canvas.fill(px, py, scale, scale, fg);
-            } else {
-                canvas.blend(px, py, fg, bg, a);
+            if a > 0 {
+                let px = pen.x + g.xmin + gx as i32;
+                canvas.blend(px, top + gy as i32, pen.fg, pen.bg, a);
             }
         }
     }
@@ -322,16 +346,49 @@ impl Canvas<'_> {
 mod tests {
     use super::*;
 
+    fn metrics(cell_h: u32) -> Metrics {
+        compute_metrics(&FontFace::departure_mono(), cell_h)
+    }
+
     #[test]
-    fn pixel_font_scales_by_whole_numbers() {
-        let face = FontFace::departure_mono;
-        let m = |h| compute_metrics(&face(), h);
-        // Departure Mono is 7 x 14 pixels at its native 11 px.
-        assert_eq!((m(14).cell_w, m(14).scale), (7, 1));
-        assert_eq!((m(20).cell_w, m(20).scale), (7, 1));
-        assert_eq!((m(28).cell_w, m(28).scale), (14, 2));
-        assert_eq!((m(48).cell_w, m(48).scale), (21, 3));
-        assert_eq!(m(20).cell_h, 20);
+    fn cells_follow_the_seven_by_fourteen_grid() {
+        let sizes: Vec<(u32, u32)> = [14, 21, 28, 35, 42, 56]
+            .iter()
+            .map(|&h| (metrics(h).cell_w, metrics(h).cell_h))
+            .collect();
+        assert_eq!(
+            sizes,
+            vec![(7, 14), (10, 21), (14, 28), (17, 35), (21, 42), (28, 56)]
+        );
+    }
+
+    #[test]
+    fn whole_scales_have_even_dots_and_half_scales_mix_two_sizes() {
+        let m = metrics(28);
+        let sizes: Vec<i32> = (0..14).map(|i| m.span(i).1).collect();
+        assert!(sizes.iter().all(|&s| s == 2));
+        let m = metrics(21);
+        let sizes: Vec<i32> = (0..14).map(|i| m.span(i).1).collect();
+        assert!(sizes.iter().all(|&s| s == 1 || s == 2));
+        assert_eq!(sizes.iter().sum::<i32>(), 21);
+    }
+
+    #[test]
+    fn departure_mono_is_drawn_without_smoothing() {
+        let mut p = Painter::new(FontFace::departure_mono(), 21);
+        let mut grid = Grid::new(3, 1);
+        grid.put(0, 0, "a", 1, Default::default());
+        grid.put(1, 0, "g", 1, Default::default());
+        let m = p.metrics();
+        let (w, h) = (3 * m.cell_w, m.cell_h);
+        let mut buf = vec![0; (w * h) as usize];
+        p.paint(&grid, &crate::theme::SAND, &mut buf, w, h);
+        let sand = crate::theme::SAND;
+        assert!(
+            buf.iter()
+                .all(|&px| px == sand.background || px == sand.text)
+        );
+        assert!(buf.contains(&sand.text));
     }
 
     #[test]

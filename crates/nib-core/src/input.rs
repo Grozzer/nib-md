@@ -69,6 +69,12 @@ pub enum Effect {
     ToggleFullscreen,
     /// New text size: cell height in logical pixels.
     SetTextSize(u32),
+    /// Write `config.toml` with this text. If `keep_broken_copy` is set, the
+    /// file there could not be read: keep a copy of it before replacing it.
+    WriteConfig {
+        text: String,
+        keep_broken_copy: bool,
+    },
 }
 
 /// Parse key notation used by `--snapshot --keys` and by tests.

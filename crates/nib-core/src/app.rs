@@ -3,13 +3,11 @@
 use std::path::{Path, PathBuf};
 
 use crate::APP_NAME;
+use crate::config::{self, ConfigFile, Settings};
 use crate::editor::{Editor, Motion};
 use crate::grid::{Grid, Style};
 use crate::input::{Effect, Input, Key, KeyPress};
 
-/// Text sizes as cell heights in logical pixels.
-pub const TEXT_SIZES: [u32; 4] = [20, 28, 36, 48];
-const DEFAULT_TEXT_SIZE: usize = 1;
 const DEFAULT_COLUMN_WIDTH: usize = 64;
 /// Files larger than this open with a warning.
 pub const LARGE_FILE_BYTES: usize = 5 * 1024 * 1024;
@@ -52,7 +50,8 @@ pub struct App {
     cols: usize,
     rows: usize,
     column_width: usize,
-    text_size: usize,
+    settings: Settings,
+    config: ConfigFile,
     /// One-line message shown at the bottom until the next key.
     notice: Option<String>,
 }
@@ -71,7 +70,8 @@ impl App {
             cols: 80,
             rows: 24,
             column_width: DEFAULT_COLUMN_WIDTH,
-            text_size: DEFAULT_TEXT_SIZE,
+            settings: Settings::default(),
+            config: ConfigFile::default(),
             notice: None,
         }
     }
@@ -86,13 +86,16 @@ impl App {
             Ok(t) => (t.to_string(), false),
             Err(_) => (String::from_utf8_lossy(body).into_owned(), true),
         };
-        self.notice = if read_only {
+        let notice = if read_only {
             Some("This file is not UTF-8 text, so it is open read-only.".into())
         } else if bytes.len() > LARGE_FILE_BYTES {
             Some("This file is over 5 MB and may be slow to edit.".into())
         } else {
             None
         };
+        if notice.is_some() {
+            self.notice = notice;
+        }
         self.editor = Editor::new(&text);
         self.doc = DocInfo {
             path,
@@ -121,7 +124,7 @@ impl App {
     }
 
     pub fn text_size(&self) -> u32 {
-        TEXT_SIZES[self.text_size]
+        config::cell_height(self.settings.text_size)
     }
 
     pub fn title(&self) -> String {
@@ -195,12 +198,38 @@ impl App {
     }
 
     fn change_text_size(&mut self, delta: isize) -> Vec<Effect> {
-        let i = (self.text_size as isize + delta).clamp(0, TEXT_SIZES.len() as isize - 1) as usize;
-        if i == self.text_size {
+        let last = config::TEXT_SIZES.len() as isize - 1;
+        let i = (self.settings.text_size as isize + delta).clamp(0, last) as usize;
+        if i == self.settings.text_size {
+            let end = if delta > 0 { "largest" } else { "smallest" };
+            self.notice = Some(format!("Text size {} is the {end}.", config::size_label(i)));
             return Vec::new();
         }
-        self.text_size = i;
-        vec![Effect::SetTextSize(TEXT_SIZES[i])]
+        self.settings.text_size = i;
+        self.notice = Some(format!("Text size {}", config::size_label(i)));
+        vec![
+            Effect::SetTextSize(config::cell_height(i)),
+            self.config_write(),
+        ]
+    }
+
+    /// An effect that saves the current settings to `config.toml`.
+    fn config_write(&mut self) -> Effect {
+        let keep_broken_copy = self.config.is_broken();
+        Effect::WriteConfig {
+            text: self.config.write(&self.settings),
+            keep_broken_copy,
+        }
+    }
+
+    /// Apply settings from the text of `config.toml` (`None` if there is none).
+    pub fn load_config(&mut self, text: Option<&str>) {
+        let (settings, file, problem) = config::load(text);
+        self.settings = settings;
+        self.config = file;
+        if problem.is_some() {
+            self.notice = problem;
+        }
     }
 
     /// Draw the current screen into a grid of `cols` x `rows` cells. Call after
@@ -290,16 +319,51 @@ mod tests {
     }
 
     #[test]
-    fn text_size_steps_and_stops() {
-        let mut app = app_with("", 20, 5);
+    fn text_size_steps_stops_and_is_remembered() {
+        let mut app = app_with("", 40, 5);
+        assert_eq!(app.text_size(), 21);
         assert_eq!(
             app.handle(Input::Key(KeyPress::ctrl(Key::Char('=')))),
-            vec![Effect::SetTextSize(36), Effect::Redraw]
+            vec![
+                Effect::SetTextSize(28),
+                Effect::WriteConfig {
+                    text: "text_size = 2\n".into(),
+                    keep_broken_copy: false
+                },
+                Effect::Redraw
+            ]
         );
-        send(&mut app, "<C-=><C-=>");
-        assert_eq!(app.text_size(), 48);
+        assert!(app.view(40, 5).to_text().contains("Text size 2x"));
+        send(&mut app, "<C-=><C-=><C-=><C-=>");
+        assert_eq!(app.text_size(), 56);
+        let effects = app.handle(Input::Key(KeyPress::ctrl(Key::Char('='))));
+        assert_eq!(effects, vec![Effect::Redraw]);
+        assert!(app.view(40, 5).to_text().contains("largest"));
         send(&mut app, "<C-->");
-        assert_eq!(app.text_size(), 36);
+        assert_eq!(app.text_size(), 42);
+    }
+
+    #[test]
+    fn config_sets_the_starting_size_and_problems_are_shown_once() {
+        let mut app = App::new();
+        app.load_config(Some("text_size = 1\nother = true\n"));
+        assert_eq!(app.text_size(), 14);
+        app.load_config(Some("[[[ not toml"));
+        app.handle(Input::Resize { cols: 80, rows: 5 });
+        assert_eq!(app.text_size(), 21);
+        assert!(
+            app.view(80, 5)
+                .to_text()
+                .contains("config.toml could not be read")
+        );
+        send(&mut app, "<Right>");
+        assert!(!app.view(80, 5).to_text().contains("config.toml"));
+        // Changing a setting replaces the broken file, keeping a copy first.
+        let effects = app.handle(Input::Key(KeyPress::ctrl(Key::Char('-'))));
+        assert!(effects.contains(&Effect::WriteConfig {
+            text: "text_size = 1\n".into(),
+            keep_broken_copy: true
+        }));
     }
 
     #[test]

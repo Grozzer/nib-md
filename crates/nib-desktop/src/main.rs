@@ -1,6 +1,7 @@
 // No console window for release builds on Windows.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod config;
 mod keys;
 mod render;
 mod theme;
@@ -110,6 +111,9 @@ fn main() -> ExitCode {
             }
         };
     }
+    // Snapshots use default settings so they look the same on every machine.
+    let config = config::read();
+    app.load_config(config.as_deref());
     match run_window(app) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -231,6 +235,14 @@ impl Gui {
                     self.painter.set_cell_height(h);
                     self.sync_grid();
                     window.request_redraw();
+                }
+                Effect::WriteConfig {
+                    text,
+                    keep_broken_copy,
+                } => {
+                    if let Err(e) = config::write(&text, keep_broken_copy) {
+                        eprintln!("{APP_NAME}: could not save settings: {e}");
+                    }
                 }
             }
         }

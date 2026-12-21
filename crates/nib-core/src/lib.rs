@@ -3,6 +3,7 @@
 //! clipboard; the desktop crate does that.
 
 pub mod app;
+pub mod config;
 pub mod editor;
 pub mod grid;
 pub mod input;

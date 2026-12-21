@@ -31,6 +31,20 @@ On Linux you also need the usual windowing development packages (for example `li
 
 On macOS use Cmd instead of Ctrl, Option+Left/Right to move by word, Cmd+Left/Right for the start and end of a line, and Cmd+Ctrl+F for full screen.
 
+## Settings
+
+Settings live in `config.toml`, which is created the first time you change one:
+
+- Windows: `%APPDATA%\Nib\config\config.toml`
+- macOS: `~/Library/Application Support/Nib/config.toml`
+- Linux and Raspberry Pi: `~/.config/nib/config.toml`
+
+| Setting | Values | Default |
+|---|---|---|
+| `text_size` | `1`, `1.5`, `2`, `2.5`, `3` or `4`: multiples of the font's 7 x 14 pixel grid | `1.5` |
+
+Ctrl+= and Ctrl+- step through the text sizes and remember your choice. Whole sizes (1, 2, 3, 4) are pixel-perfect; the half sizes draw the font's pixels as a mix of two block sizes, which is sharp but slightly uneven. If the file cannot be read, Nib uses defaults and says so; it keeps a copy (`config.broken.toml`) before replacing it.
+
 ## Snapshots
 
 `nib --snapshot out.png --size 800x480 --keys "Hello<Enter>" file.md` draws the screen to a PNG without opening a window.
