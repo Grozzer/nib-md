@@ -1,5 +1,7 @@
 # Nib: a small, keyboard-only Markdown writing app
 
+> This is a test of the NIB autosave aaaaaaaa
+
 "Nib" is a working title. Keep it in one constant so it is easy to rename.
 
 ## 1. What this is
@@ -20,7 +22,7 @@ It is inspired by dedicated writing devices with small LCD screens. It is not a 
 
 ### Not in version 1
 
-Rendered Markdown preview, split panes, tabs, plugins, built-in cloud sync, spell check, search across a project, images, tables, export, mouse-driven UI beyond section 5, right-to-left or complex-script shaping, and screen reader support (the custom-drawn window will not expose its text; note this in the README).
+Rendered Markdown preview, split panes, tabs (milestone 7, after version 1), plugins, built-in cloud sync, spell check, search across a project, images, tables, export, mouse-driven UI beyond section 5, right-to-left or complex-script shaping, and screen reader support (the custom-drawn window will not expose its text; note this in the README).
 
 ## 2. Architecture
 
@@ -98,7 +100,7 @@ There is one window and one screen at a time. Screens are drawn as text in the s
 - Soft wrap at word boundaries. By default the text uses the full width of the window (less the margins). The `column_width` setting (`"full"`, or a number of characters from 20 up, such as 64) limits the text column and centres it in wider windows.
 - Keep at least one line visible above and below the cursor when possible.
 
-### Status bar (Ctrl+Space toggles it)
+### Status bar (Ctrl+Shift+Space toggles it)
 
 One line at the bottom: `Novel / chapter-03    1,204 words    Saved    17:44`
 
@@ -150,7 +152,7 @@ Font, text size, theme, column width, cursor blink, status bar on start, typewri
 | Key | Action |
 |---|---|
 | Esc | Open or close the menu, or go back |
-| Ctrl+Space | Show or hide the status bar |
+| Ctrl+Shift+Space | Show or hide the status bar |
 | Ctrl+L | Next screen theme |
 | Ctrl+O / Ctrl+Shift+O | Files in this project / all projects |
 | Ctrl+N / Ctrl+T | New file / new project |
@@ -172,7 +174,7 @@ Font, text size, theme, column width, cursor blink, status bar on start, typewri
 | Ctrl+Enter | Tick or untick a task line |
 
 - Match shortcuts on the logical key, not the physical position.
-- **macOS:** Cmd replaces Ctrl in every shortcut. Word movement and word deletion use Option (Option+Left/Right, Option+Backspace/Delete). Cmd+Left/Right go to the start/end of the line and Cmd+Up/Down to the start/end of the file. Full screen is Cmd+Ctrl+F instead of F11. The status bar is Cmd+Shift+Space, because Ctrl+Space and Cmd+Space belong to the system. Option with a character key types a character, like AltGr, and never triggers a shortcut.
+- **macOS:** Cmd replaces Ctrl in every shortcut. Word movement and word deletion use Option (Option+Left/Right, Option+Backspace/Delete). Cmd+Left/Right go to the start/end of the line and Cmd+Up/Down to the start/end of the file. Full screen is Cmd+Ctrl+F instead of F11. The status bar is Cmd+Shift+Space, as on the other systems (Cmd+Space alone belongs to Spotlight). Option with a character key types a character, like AltGr, and never triggers a shortcut.
 - **UK keyboard:** AltGr arrives as Ctrl+Alt on Windows. It must type characters (such as €) and never trigger a Ctrl shortcut.
 - Support dead keys and basic IME text entry.
 - A movement, deletion or selection must never split a grapheme (test with `é` as two code points and with `👩‍🚀`).
@@ -276,6 +278,7 @@ Stop after each one, summarise what works, and wait for the user to try it.
 4. **Projects.** First run, menu, file and project lists, create, rename, delete.
 5. **Markdown.** Styling and typing help.
 6. **Finish.** Settings, themes, second font, performance measurements, Windows release build, Linux build, README.
+7. **Tabs** (after version 1). Several documents open at once, one per tab, each with its own cursor, undo history, recovery copy and saving as in section 7. Opening a file from a list opens it in the current tab, or switches to its tab if it is already open; Ctrl+Enter in a file list opens it in a new tab. Ctrl+1 to Ctrl+9 go to tab 1 to 9 (Ctrl+9 is always the last tab), Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous tab, and Ctrl+W closes the current tab (saving first, as when quitting). To keep the writing screen text-only, there is no tab strip: switching shows the tab's number and name on the bottom line for a moment (`2/3  chapter-02`), the status bar includes the tab number, and the menu gains "Open tabs" listing them. Reopen the same tabs on the next start.
 
 **Version 1 is done when** the user can start the app, choose a folder, create a project and a file, write with Markdown styling, switch files, and quit, all without the mouse, and the same text then opens correctly in Obsidian or Typora.
 

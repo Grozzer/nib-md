@@ -26,7 +26,7 @@ On Linux you also need the usual windowing development packages (for example `li
 | Ctrl+Home / End | Start / end of the file |
 | Page Up / Down | One screen |
 | Ctrl+S | Save now |
-| Ctrl+Space | Show or hide the status bar |
+| Ctrl+Shift+Space | Show or hide the status bar |
 | Ctrl+= / Ctrl+- | Larger / smaller text |
 | F11 | Full screen |
 | Ctrl+Q | Save and quit |

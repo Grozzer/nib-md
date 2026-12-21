@@ -572,7 +572,7 @@ impl App {
             (Delete, false) if writable => ed.delete(),
             (Tab, false) if writable => ed.insert("    "),
             (F(11), _) => return vec![Effect::ToggleFullscreen],
-            (Space, true) => self.show_status = !self.show_status,
+            (Space, true) if k.shift => self.show_status = !self.show_status,
             (Char('s'), true) => {
                 let r = self.save_now();
                 return self.after_save(r, true);

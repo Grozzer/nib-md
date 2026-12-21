@@ -110,7 +110,7 @@ fn translate_mac(key: &WKey, text: Option<&str>, m: Mods) -> Option<Input> {
         WKey::Named(n) => {
             let k = named(n)?;
             match k {
-                Key::Space if m.logo && m.shift => press(Key::Space, true, false),
+                Key::Space if m.logo && m.shift => press(Key::Space, true, true),
                 Key::Space => Some(Input::Text(" ".into())),
                 Key::Left if m.logo => press(Key::Home, false, m.shift),
                 Key::Right if m.logo => press(Key::End, false, m.shift),
@@ -288,7 +288,7 @@ mod tests {
         let cmd_shift = Mods { shift: true, ..CMD };
         assert_eq!(
             translate(&WKey::Named(NamedKey::Space), None, cmd_shift, true),
-            key(Key::Space, true, false)
+            key(Key::Space, true, true)
         );
         // Ctrl+Space belongs to macOS; Ctrl on its own is not a shortcut key.
         assert_eq!(translate(&ch("s"), None, CTRL, true), None);

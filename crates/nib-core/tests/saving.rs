@@ -613,12 +613,12 @@ fn status_bar_shows_place_words_state_and_time() {
     let s = Setup::new(b"one two three");
     let mut app = s.app(0);
     assert!(!screen(&app).contains("words"), "hidden by default");
-    keys(&mut app, 0, "<C-Space>");
+    keys(&mut app, 0, "<C-S-Space>");
     let bottom = screen(&app).lines().last().unwrap().trim().to_string();
     assert_eq!(bottom, "project / a    3 words    Saved    17:44");
     keys(&mut app, 0, "<C-End> four");
     assert!(screen(&app).contains("4 words    Unsaved"));
-    keys(&mut app, 0, "<C-Space>");
+    keys(&mut app, 0, "<C-S-Space>");
     assert!(!screen(&app).contains("words"));
 }
 
@@ -662,4 +662,12 @@ fn closing_during_a_recovery_offer_quits_and_offers_again_next_time() {
         app.prompt().unwrap().kind,
         PromptKind::Restore { .. }
     ));
+}
+
+#[test]
+fn ctrl_space_alone_does_not_toggle_the_status_bar() {
+    let s = Setup::new(b"one");
+    let mut app = s.app(0);
+    keys(&mut app, 0, "<C-Space>");
+    assert!(!screen(&app).contains("word"));
 }
