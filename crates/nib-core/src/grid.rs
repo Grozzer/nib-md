@@ -8,6 +8,8 @@ pub struct Style {
     pub bold: bool,
     pub underline: bool,
     pub strike: bool,
+    /// Italic: drawn underlined or slanted, as the italic setting says.
+    pub italic: bool,
     /// Dim background, for inline code and fenced blocks.
     pub code: bool,
 }
@@ -18,6 +20,7 @@ impl Style {
         bold: false,
         underline: false,
         strike: false,
+        italic: false,
         code: false,
     };
 }

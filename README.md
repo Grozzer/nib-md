@@ -2,7 +2,7 @@
 
 A small, keyboard-only writing app for Markdown files. It runs on Windows, Linux (including 64-bit Raspberry Pi OS) and macOS.
 
-**Status: version 1 (milestones 1 to 6).** Choose a writing folder, browse and manage its folders and files, and write Markdown with styling, list help, selection, copy and paste, undo, find and the mouse, in four colour themes and two fonts. Your work is saved safely (see below). Tabs are planned next (milestone 7).
+**Status: version 1 (milestones 1 to 6).** Choose a writing folder, browse and manage its folders and files, and write Markdown with styling, list help, selection, copy and paste, undo, find and the mouse, in five colour themes and two fonts. Your work is saved safely (see below). Tabs are planned next (milestone 7).
 
 ## Build and run
 
@@ -44,7 +44,7 @@ Nib has been built and run on Windows 11. Its code compiles for 64-bit ARM Linux
 | Ctrl+S | Save now |
 | Ctrl+Shift+Space | Status bar, then file path (click it to copy), then nothing |
 | Ctrl+= / Ctrl+- | Larger / smaller text |
-| Ctrl+L | Next colour theme (Sand, Paper, Moss, Night) |
+| Ctrl+L | Next colour theme (Sand, Paper, Moss, Night, Phosphor) |
 | F11 | Full screen |
 | Ctrl+Q | Save and quit |
 
@@ -54,7 +54,7 @@ On macOS use Cmd instead of Ctrl, Option+Left/Right to move by word (Option+Back
 
 ## Markdown
 
-The text on screen is exactly the text in the file: markers such as `#`, `**` and `-` stay visible, just dimmed. Headings are bold, `**bold**` is bold, `*italic*` is underlined (the pixel font has no italic), `~~struck~~` is struck through, code has a shaded background, quotes are dim, links are underlined with the address dimmed, and ticked tasks are dimmed. Wrapped list items line up with their text.
+The text on screen is exactly the text in the file: markers such as `#`, `**` and `-` stay visible, just dimmed. Headings are bold, `**bold**` is bold, `*italic*` is underlined (or slanted, with the "Italic shown as" setting), `~~struck~~` is struck through, code has a shaded background, quotes are dim, links are underlined with the address dimmed, and ticked tasks are dimmed. Wrapped list items line up with their text.
 
 | Key | Action |
 |---|---|
@@ -93,7 +93,8 @@ Open **Settings** from the menu (Esc). Up and Down choose a setting, Left and Ri
 |---|---|---|
 | Font | Departure Mono (pixel font) or JetBrains Mono (smooth) | Departure Mono |
 | Text size | 1x, 1.5x, 2x, 2.5x, 3x, 4x (also Ctrl+= and Ctrl+-) | 1.5x |
-| Theme | Sand, Paper, Moss, Night (also Ctrl+L) | Sand |
+| Theme | Sand, Paper, Moss, Night, Phosphor (green on black, like an old CRT terminal); also Ctrl+L | Sand |
+| Italic shown as | Underlined, or Slanted (JetBrains Mono's real italic; Departure Mono's pixels lean) | Underlined |
 | Column width | Full width, or 50, 60, 64, 72, 80 or 100 characters | Full width |
 | Cursor blink | On or off | Off |
 | Status bar on start | On or off | Off |
@@ -115,7 +116,8 @@ column_width = "full"        # or a number of characters from 20 up
 font = "Departure Mono"      # or "JetBrains Mono"
 autosave_seconds = 30        # 5 to 3600
 status_bar = false
-theme = "Sand"               # "Paper", "Moss" or "Night"
+theme = "Sand"               # "Paper", "Moss", "Night" or "Phosphor"
+italic = "underline"         # or "slant"
 cursor_blink = false
 typewriter = false
 ```
@@ -130,7 +132,7 @@ Measured on Windows 11 with the release build (`cargo build --release`):
 
 | Measure | Target | Result |
 |---|---|---|
-| Program size, fonts included | under 10 MB | 2.2 MB, one file |
+| Program size, fonts included | under 10 MB | 2.8 MB, one file |
 | Start to usable window | under 300 ms | 150 to 210 ms (about 470 ms the first time after building, while Windows scans the new file) |
 | Memory with a 100 KB file open | under 60 MB | 23 MB |
 | Key press to drawn frame, 1 MB file | under 16 ms | typing 0.4 ms on average; the slowest step, jumping to the end of the file for the first time, 12.7 ms |

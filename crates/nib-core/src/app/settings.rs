@@ -2,7 +2,7 @@
 //! Left and Right change it, and every change applies and is saved at once.
 
 use super::{App, BottomLine, text_area};
-use crate::config::{self, FontChoice, ThemeChoice};
+use crate::config::{self, FontChoice, ItalicStyle, ThemeChoice};
 use crate::grid::{Grid, Style};
 use crate::input::{Effect, Key, KeyPress};
 
@@ -12,6 +12,7 @@ pub enum Row {
     Font,
     TextSize,
     Theme,
+    Italic,
     ColumnWidth,
     CursorBlink,
     StatusBar,
@@ -20,10 +21,11 @@ pub enum Row {
     WritingFolder,
 }
 
-pub const ROWS: [Row; 9] = [
+pub const ROWS: [Row; 10] = [
     Row::Font,
     Row::TextSize,
     Row::Theme,
+    Row::Italic,
     Row::ColumnWidth,
     Row::CursorBlink,
     Row::StatusBar,
@@ -51,6 +53,7 @@ impl Row {
             Row::Font => "Font",
             Row::TextSize => "Text size",
             Row::Theme => "Theme",
+            Row::Italic => "Italic shown as",
             Row::ColumnWidth => "Column width",
             Row::CursorBlink => "Cursor blink",
             Row::StatusBar => "Status bar on start",
@@ -94,6 +97,7 @@ impl App {
             Row::Font => s.font.name().into(),
             Row::TextSize => config::size_label(s.text_size),
             Row::Theme => s.theme.name().into(),
+            Row::Italic => s.italic.label().into(),
             Row::ColumnWidth => match s.column_width {
                 None => "Full width".into(),
                 Some(n) => format!("{n} characters"),
@@ -135,6 +139,14 @@ impl App {
                     .unwrap_or(0);
                 s.theme = step(&ThemeChoice::ALL, i, delta);
                 effects.push(Effect::SetTheme(s.theme));
+            }
+            Row::Italic => {
+                let i = ItalicStyle::ALL
+                    .iter()
+                    .position(|x| *x == s.italic)
+                    .unwrap_or(0);
+                s.italic = step(&ItalicStyle::ALL, i, delta);
+                effects.push(Effect::SetItalic(s.italic));
             }
             Row::ColumnWidth => {
                 let i = COLUMN_WIDTHS

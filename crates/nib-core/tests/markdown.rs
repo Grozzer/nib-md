@@ -178,7 +178,7 @@ fn markers_are_dimmed_and_text_styled_on_screen() {
     assert!(g.cell(1, 1).style.dim && g.cell(2, 1).style.dim);
     assert!(g.cell(4, 1).style.bold);
     assert!(g.cell(1, 2).style.dim && g.cell(3, 2).style.bold);
-    assert!(g.cell(8, 2).style.underline);
+    assert!(g.cell(8, 2).style.italic);
     assert_eq!(text(&a), "## Head\n**b** *i*", "the text is never changed");
 }
 
@@ -204,5 +204,5 @@ fn opening_a_fence_restyles_the_lines_below() {
     keys(&mut a, "<C-z>");
     let g = a.view(COLS, ROWS);
     assert!(!g.cell(1, 2).style.code, "undo restyles too");
-    assert!(g.cell(2, 2).style.underline);
+    assert!(g.cell(2, 2).style.italic);
 }

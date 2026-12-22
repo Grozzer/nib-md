@@ -377,6 +377,10 @@ impl App {
         self.settings.theme
     }
 
+    pub fn italic(&self) -> config::ItalicStyle {
+        self.settings.italic
+    }
+
     pub fn cursor_blink(&self) -> bool {
         self.settings.cursor_blink
     }
@@ -1297,7 +1301,7 @@ mod tests {
             vec![
                 Effect::SetTextSize(28),
                 Effect::WriteConfig {
-                    text: "text_size = 2\ncolumn_width = \"full\"\nfont = \"Departure Mono\"\nautosave_seconds = 30\nstatus_bar = false\ntheme = \"Sand\"\ncursor_blink = false\ntypewriter = false\n"
+                    text: "text_size = 2\ncolumn_width = \"full\"\nfont = \"Departure Mono\"\nautosave_seconds = 30\nstatus_bar = false\ntheme = \"Sand\"\nitalic = \"underline\"\ncursor_blink = false\ntypewriter = false\n"
                         .into(),
                     keep_broken_copy: false
                 },
@@ -1335,7 +1339,7 @@ mod tests {
         // Changing a setting replaces the broken file, keeping a copy first.
         let effects = app.handle(Input::Key(KeyPress::ctrl(Key::Char('-'))), Now::default());
         assert!(effects.contains(&Effect::WriteConfig {
-            text: "text_size = 1\ncolumn_width = \"full\"\nfont = \"Departure Mono\"\nautosave_seconds = 30\nstatus_bar = false\ntheme = \"Sand\"\ncursor_blink = false\ntypewriter = false\n".into(),
+            text: "text_size = 1\ncolumn_width = \"full\"\nfont = \"Departure Mono\"\nautosave_seconds = 30\nstatus_bar = false\ntheme = \"Sand\"\nitalic = \"underline\"\ncursor_blink = false\ntypewriter = false\n".into(),
             keep_broken_copy: true
         }));
     }

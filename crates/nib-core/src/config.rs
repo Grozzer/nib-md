@@ -39,6 +39,43 @@ pub enum FontChoice {
     JetBrainsMono,
 }
 
+/// How italic text is shown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ItalicStyle {
+    /// Underlined (the pixel font has no italic of its own).
+    #[default]
+    Underline,
+    /// Slanted: the font's real italic, or leaning pixels.
+    Slant,
+}
+
+impl ItalicStyle {
+    pub const ALL: [ItalicStyle; 2] = [ItalicStyle::Underline, ItalicStyle::Slant];
+
+    /// As written in `config.toml`.
+    pub fn key(self) -> &'static str {
+        match self {
+            ItalicStyle::Underline => "underline",
+            ItalicStyle::Slant => "slant",
+        }
+    }
+
+    /// As shown in Settings.
+    pub fn label(self) -> &'static str {
+        match self {
+            ItalicStyle::Underline => "Underlined",
+            ItalicStyle::Slant => "Slanted",
+        }
+    }
+
+    pub fn from_key(s: &str) -> Option<Self> {
+        let s = s.trim().to_lowercase();
+        Self::ALL
+            .into_iter()
+            .find(|i| i.key() == s || i.label().to_lowercase() == s)
+    }
+}
+
 /// The colour themes. The desktop crate holds the colours; the core only
 /// keeps the choice.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -48,14 +85,17 @@ pub enum ThemeChoice {
     Paper,
     Moss,
     Night,
+    /// Green on black, like an old CRT terminal.
+    Phosphor,
 }
 
 impl ThemeChoice {
-    pub const ALL: [ThemeChoice; 4] = [
+    pub const ALL: [ThemeChoice; 5] = [
         ThemeChoice::Sand,
         ThemeChoice::Paper,
         ThemeChoice::Moss,
         ThemeChoice::Night,
+        ThemeChoice::Phosphor,
     ];
 
     pub fn name(self) -> &'static str {
@@ -64,6 +104,7 @@ impl ThemeChoice {
             ThemeChoice::Paper => "Paper",
             ThemeChoice::Moss => "Moss",
             ThemeChoice::Night => "Night",
+            ThemeChoice::Phosphor => "Phosphor",
         }
     }
 
@@ -115,6 +156,7 @@ pub struct Settings {
     /// Show the status bar when the app starts.
     pub status_bar: bool,
     pub theme: ThemeChoice,
+    pub italic: ItalicStyle,
     /// The cursor blinks (it does not by default).
     pub cursor_blink: bool,
     /// Keep the cursor's line in the middle of the window.
@@ -130,6 +172,7 @@ impl Default for Settings {
             autosave_seconds: DEFAULT_AUTOSAVE_SECONDS,
             status_bar: false,
             theme: ThemeChoice::default(),
+            italic: ItalicStyle::default(),
             cursor_blink: false,
             typewriter: false,
         }
@@ -204,12 +247,18 @@ pub fn load(text: Option<&str>) -> (Settings, ConfigFile, Option<String>) {
             )),
         }
     }
+    if let Some(v) = table.get("italic") {
+        match v.as_str().and_then(ItalicStyle::from_key) {
+            Some(i) => settings.italic = i,
+            None => problems.push("italic should be \"underline\" or \"slant\"".into()),
+        }
+    }
     if let Some(v) = table.get("theme") {
         match v.as_str().and_then(ThemeChoice::from_name) {
             Some(t) => settings.theme = t,
-            None => {
-                problems.push("theme should be \"Sand\", \"Paper\", \"Moss\" or \"Night\"".into())
-            }
+            None => problems.push(
+                "theme should be \"Sand\", \"Paper\", \"Moss\", \"Night\" or \"Phosphor\"".into(),
+            ),
         }
     }
     for (key, slot) in [
@@ -283,6 +332,7 @@ impl ConfigFile {
         );
         table.insert("status_bar".into(), Value::Boolean(settings.status_bar));
         table.insert("theme".into(), Value::String(settings.theme.name().into()));
+        table.insert("italic".into(), Value::String(settings.italic.key().into()));
         table.insert("cursor_blink".into(), Value::Boolean(settings.cursor_blink));
         table.insert("typewriter".into(), Value::Boolean(settings.typewriter));
         self.broken = false;

@@ -134,7 +134,7 @@ Opens at the open file's folder (or the writing folder), with the folder's path 
 
 ### Settings
 
-Font, text size, theme, column width, cursor blink, status bar on start, typewriter scrolling, autosave interval, writing folder. Left and Right change a value, and changes apply immediately.
+Font, text size, theme, italic shown as (underlined or slanted), column width, cursor blink, status bar on start, typewriter scrolling, autosave interval, writing folder. Left and Right change a value, and changes apply immediately.
 
 ### Rules for every list
 
@@ -236,6 +236,7 @@ Ignore change notifications caused by the app's own saves by comparing content, 
 | Paper | `#F4F1EA` | `#22201C` | `#6A645A` | `#CFC6B4` |
 | Moss | `#B9C4A0` | `#232B1C` | `#465238` | `#93A273` |
 | Night | `#16181A` | `#D8D2C4` | `#8F8A7E` | `#3B4046` |
+| Phosphor | `#0A0F0A` | `#33FF66` | `#1E9E46` | `#1F4A2A` |
 
 These pairs all meet 4.5:1 contrast for text and dim text on the background, and for text on the selection. Selected text always uses the Text colour.
 
@@ -288,7 +289,7 @@ Use these unless told otherwise:
 - It is a graphical window, not a terminal app.
 - Ctrl+L switches colour theme rather than changing screen brightness.
 - Monospace fonts only, which keeps the app simpler and makes a terminal version possible later.
-- Italic is shown as underlined, because the pixel font has no italic. Possible later option, a setting "Italic shown as": underlined (default) or slanted, using JetBrains Mono's real italic style and, for Departure Mono, pixels shifted to lean (synthetic slant). Not planned for a milestone yet.
+- Italic is shown as underlined by default, because the pixel font has no italic. The "Italic shown as" setting (`italic = "slant"`) slants it instead: JetBrains Mono uses its real italic style, and Departure Mono leans its pixels one dot right for every four rows above the baseline.
 
 ## 14. Instructions for Claude Code
 

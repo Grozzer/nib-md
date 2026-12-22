@@ -163,10 +163,12 @@ fn snapshot(mut app: App, out: &Path, (w, h): (u32, u32), keys: &str) -> Result<
                 }
                 Effect::SetFont(font) => {
                     painter = Painter::new(FontFace::new(font), app.text_size());
+                    painter.set_italic(app.italic());
                     let (cols, rows) = painter.grid_size(w, h);
                     app.handle(Input::Resize { cols, rows }, now);
                 }
                 Effect::SetTheme(t) => colours = theme::for_choice(t),
+                Effect::SetItalic(style) => painter.set_italic(style),
                 _ => {}
             }
         }
@@ -194,7 +196,8 @@ fn run_window(app: App, clock: Clock, pending: Vec<Effect>) -> Result<(), String
         .map_err(|e| e.to_string())?;
     // Sleep until something happens: no redraws or timers while idle.
     event_loop.set_control_flow(ControlFlow::Wait);
-    let painter = Painter::new(FontFace::new(app.font()), app.text_size());
+    let mut painter = Painter::new(FontFace::new(app.font()), app.text_size());
+    painter.set_italic(app.italic());
     let theme = theme::for_choice(app.theme());
     let blink = app.cursor_blink();
     let mut gui = Gui {
@@ -454,7 +457,12 @@ impl Gui {
                         Effect::SetFont(font) => {
                             let h = self.cell_height(&window);
                             self.painter = Painter::new(FontFace::new(font), h);
+                            self.painter.set_italic(self.app.italic());
                             self.sync_grid();
+                            window.request_redraw();
+                        }
+                        Effect::SetItalic(style) => {
+                            self.painter.set_italic(style);
                             window.request_redraw();
                         }
                         Effect::SetCursorBlink(on) => {

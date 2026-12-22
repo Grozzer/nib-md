@@ -1,7 +1,7 @@
 //! Milestone 6: the Settings screen, themes and typewriter scrolling.
 
 use nib_core::app::Screen;
-use nib_core::config::{FontChoice, ThemeChoice};
+use nib_core::config::{FontChoice, ItalicStyle, ThemeChoice};
 use nib_core::disk::ReadOnlyDisk;
 use nib_core::document::Document;
 use nib_core::time::Now;
@@ -87,9 +87,12 @@ fn left_and_right_change_and_save_at_once() {
     assert!(e.contains(&Effect::SetTextSize(28)));
     let e = keys(&mut a, "<Down><Left>");
     assert!(
-        e.contains(&Effect::SetTheme(ThemeChoice::Night)),
+        e.contains(&Effect::SetTheme(ThemeChoice::Phosphor)),
         "Left wraps round"
     );
+    let e = keys(&mut a, "<Down><Right>");
+    assert!(e.contains(&Effect::SetItalic(ItalicStyle::Slant)));
+    assert!(config_text(&e).unwrap().contains("italic = \"slant\""));
     let e = keys(&mut a, "<Down><Right>");
     assert!(config_text(&e).unwrap().contains("column_width = 50"));
     let e = keys(&mut a, "<Down><Right>");
@@ -109,7 +112,7 @@ fn left_and_right_change_and_save_at_once() {
 fn column_width_applies_immediately() {
     let mut a = app(&"word ".repeat(40));
     open_settings(&mut a);
-    keys(&mut a, "<Down><Down><Down><Right><Esc>");
+    keys(&mut a, "<Down><Down><Down><Down><Right><Esc>");
     let first = screen(&a).lines().nth(1).unwrap().to_string();
     assert!(first.trim().len() <= 50, "{first}");
     assert!(first.starts_with("     "), "centred");
@@ -125,7 +128,9 @@ fn ctrl_l_cycles_themes_and_remembers() {
     keys(&mut a, "<C-l><C-l>");
     assert_eq!(a.theme(), ThemeChoice::Night);
     keys(&mut a, "<C-l>");
-    assert_eq!(a.theme(), ThemeChoice::Sand);
+    assert_eq!(a.theme(), ThemeChoice::Phosphor);
+    keys(&mut a, "<C-l>");
+    assert_eq!(a.theme(), ThemeChoice::Sand, "and round again");
 }
 
 #[test]
@@ -160,6 +165,6 @@ fn typewriter_scrolling_keeps_the_cursor_in_the_middle() {
 fn status_bar_on_start_shows_it_now_too() {
     let mut a = app("one two");
     open_settings(&mut a);
-    keys(&mut a, "<Down><Down><Down><Down><Down><Right><Esc>");
+    keys(&mut a, "<Down><Down><Down><Down><Down><Down><Right><Esc>");
     assert!(screen(&a).contains("2 words"));
 }

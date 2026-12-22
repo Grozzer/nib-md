@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 
 use fontdue::{Font, FontSettings};
-use nib_core::config::FontChoice;
+use nib_core::config::{FontChoice, ItalicStyle};
 use nib_core::{Cell, Grid};
 
 use crate::theme::{Theme, mix};
@@ -20,6 +20,8 @@ pub struct FontFace {
     font: Font,
     /// A real bold style; without one, bold is drawn twice, a pixel apart.
     bold: Option<Font>,
+    /// A real italic style; without one, slanted italic leans the pixels.
+    italic: Option<Font>,
     /// For a pixel font: the size its pixels are designed for.
     native_px: Option<f32>,
     /// The cell in dots: width, height, and baseline row counted from the top.
@@ -30,6 +32,8 @@ pub const DEPARTURE_MONO: &[u8] =
     include_bytes!("../fonts/departure-mono/DepartureMono-Regular.otf");
 pub const JETBRAINS_MONO: &[u8] =
     include_bytes!("../fonts/jetbrains-mono/JetBrainsMono-Regular.ttf");
+pub const JETBRAINS_MONO_ITALIC: &[u8] =
+    include_bytes!("../fonts/jetbrains-mono/JetBrainsMono-Italic.ttf");
 pub const JETBRAINS_MONO_BOLD: &[u8] =
     include_bytes!("../fonts/jetbrains-mono/JetBrainsMono-Bold.ttf");
 
@@ -40,12 +44,17 @@ impl FontFace {
                 font: Font::from_bytes(DEPARTURE_MONO, FontSettings::default())
                     .expect("bundled Departure Mono font is valid"),
                 bold: None,
+                italic: None,
                 native_px: Some(11.0),
                 dots: (7, 14, 11),
             },
             FontChoice::JetBrainsMono => FontFace {
                 font: Font::from_bytes(JETBRAINS_MONO, FontSettings::default())
                     .expect("bundled JetBrains Mono font is valid"),
+                italic: Some(
+                    Font::from_bytes(JETBRAINS_MONO_ITALIC, FontSettings::default())
+                        .expect("bundled JetBrains Mono Italic font is valid"),
+                ),
                 bold: Some(
                     Font::from_bytes(JETBRAINS_MONO_BOLD, FontSettings::default())
                         .expect("bundled JetBrains Mono Bold font is valid"),
@@ -104,7 +113,9 @@ pub struct Painter {
     face: FontFace,
     metrics: Metrics,
     /// Rasterised glyphs by character and boldness.
-    glyphs: HashMap<(char, bool), Option<Glyph>>,
+    glyphs: HashMap<(char, bool, bool), Option<Glyph>>,
+    /// How italic text is drawn.
+    italic: ItalicStyle,
 }
 
 impl Painter {
@@ -115,12 +126,18 @@ impl Painter {
             face,
             metrics,
             glyphs: HashMap::new(),
+            italic: ItalicStyle::default(),
         }
     }
 
     #[cfg(test)]
     pub fn metrics(&self) -> Metrics {
         self.metrics
+    }
+
+    /// How italic text is drawn: underlined or slanted.
+    pub fn set_italic(&mut self, style: ItalicStyle) {
+        self.italic = style;
     }
 
     pub fn set_cell_height(&mut self, cell_h: u32) {
@@ -166,15 +183,16 @@ impl Painter {
         )
     }
 
-    fn glyph(&mut self, c: char, bold: bool) -> Option<&Glyph> {
+    fn glyph(&mut self, c: char, bold: bool, italic: bool) -> Option<&Glyph> {
         let face = &self.face;
         let px = self.metrics.px;
         let crisp = self.metrics.crisp;
         self.glyphs
-            .entry((c, bold))
+            .entry((c, bold, italic))
             .or_insert_with(|| {
-                let font = match (&face.bold, bold) {
-                    (Some(b), true) => b,
+                let font = match (&face.italic, &face.bold) {
+                    (Some(i), _) if italic => i,
+                    (_, Some(b)) if bold => b,
                     _ => &face.font,
                 };
                 if font.lookup_glyph_index(c) == 0 {
@@ -249,11 +267,14 @@ impl Painter {
         if !cell.text.is_empty() {
             // Draw every char of the grapheme at the same origin, so combining
             // marks land on their base letter. Any missing char gives a box.
-            let real_bold = cell.style.bold && self.face.bold.is_some();
+            let slanted = cell.style.italic && self.italic == ItalicStyle::Slant;
+            let real_italic = slanted && self.face.italic.is_some();
+            // The italic font has no bold of its own: bold italic draws it twice.
+            let real_bold = cell.style.bold && self.face.bold.is_some() && !real_italic;
             let missing = cell
                 .text
                 .chars()
-                .any(|c| self.glyph(c, real_bold).is_none());
+                .any(|c| self.glyph(c, real_bold, real_italic).is_none());
             if missing {
                 let inset = m.at(1);
                 let t = (m.dot.floor() as i32).max(1);
@@ -273,13 +294,16 @@ impl Painter {
                 };
                 let pixel_font = m.crisp;
                 for c in cell.text.chars() {
-                    let g = self.glyph(c, real_bold).expect("checked above");
+                    let g = self
+                        .glyph(c, real_bold, real_italic)
+                        .expect("checked above");
                     for &dx in offsets {
                         let pen = Pen {
                             x: x + dx,
                             y,
                             fg,
                             bg,
+                            slant: slanted && !real_italic,
                         };
                         if pixel_font {
                             draw_dots(canvas, g, &m, pen);
@@ -290,7 +314,9 @@ impl Painter {
                 }
             }
         }
-        if cell.style.underline {
+        let underlined =
+            cell.style.underline || (cell.style.italic && self.italic == ItalicStyle::Underline);
+        if underlined {
             let (top, h) = m.span(m.base_dot + 1);
             canvas.fill(x, y + top, w, h, fg);
         }
@@ -343,33 +369,46 @@ struct Pen {
     y: i32,
     fg: u32,
     bg: u32,
+    /// Lean the glyph to fake italic.
+    slant: bool,
 }
 
-/// Draw a pixel-font glyph: each of its pixels becomes one dot.
+/// Draw a pixel-font glyph: each of its pixels becomes one dot. A slanted
+/// glyph shifts its rows right by one dot for every four above the baseline.
 fn draw_dots(canvas: &mut Canvas, g: &Glyph, m: &Metrics, pen: Pen) {
     // Row of the glyph bitmap's top edge, counted in dots from the cell top.
     let top_dot = m.base_dot - (g.ymin + g.height as i32);
     for gy in 0..g.height {
-        let (py, ph) = m.span(top_dot + gy as i32);
+        let row = top_dot + gy as i32;
+        let (py, ph) = m.span(row);
+        let lean = if pen.slant {
+            (m.base_dot - row).div_euclid(4)
+        } else {
+            0
+        };
         for gx in 0..g.width {
             if g.coverage[gy * g.width + gx] == 0 {
                 continue;
             }
-            let (px, pw) = m.span(g.xmin + gx as i32);
+            let (px, pw) = m.span(g.xmin + gx as i32 + lean);
             canvas.fill(pen.x + px, pen.y + py, pw, ph, pen.fg);
         }
     }
 }
 
-/// Draw an outline-font glyph with its own smoothing, on the baseline.
+/// Draw an outline-font glyph with its own smoothing, on the baseline. A
+/// slanted glyph shears by about one pixel in five.
 fn draw_smooth(canvas: &mut Canvas, g: &Glyph, m: &Metrics, pen: Pen) {
     let top = pen.y + m.baseline - (g.ymin + g.height as i32);
+    let baseline = pen.y + m.baseline;
     for gy in 0..g.height {
+        let py = top + gy as i32;
+        let lean = if pen.slant { (baseline - py) / 5 } else { 0 };
         for gx in 0..g.width {
             let a = g.coverage[gy * g.width + gx];
             if a > 0 {
-                let px = pen.x + g.xmin + gx as i32;
-                canvas.blend(px, top + gy as i32, pen.fg, pen.bg, a);
+                let px = pen.x + g.xmin + gx as i32 + lean;
+                canvas.blend(px, py, pen.fg, pen.bg, a);
             }
         }
     }

@@ -362,7 +362,7 @@ fn emphasis(
         for s in &mut styles[i + m..c] {
             match kind {
                 Emph::Bold => s.bold = true,
-                Emph::Italic => s.underline = true,
+                Emph::Italic => s.italic = true,
                 Emph::Strike => s.strike = true,
             }
         }
@@ -383,7 +383,7 @@ pub fn hanging_indent(line: &str, state: Block) -> usize {
 mod tests {
     use super::*;
 
-    /// A picture of the styles: D dim, B bold, I italic (underline), S strike,
+    /// A picture of the styles: D dim, B bold, I italic or underline, S strike,
     /// C code, L link text (underline), . plain.
     fn pic(line: &str) -> String {
         style_line(line, Block::Normal, false)
@@ -397,7 +397,7 @@ mod tests {
                     'B'
                 } else if s.strike {
                     'S'
-                } else if s.underline {
+                } else if s.underline || s.italic {
                     'I'
                 } else {
                     '.'
@@ -419,6 +419,13 @@ mod tests {
         assert_eq!(pic("a *it* b"), "..DIID..");
         assert_eq!(pic("~~gone~~"), "DDSSSSDD");
         assert_eq!(pic("__b__ _i_"), "DDBDD.DID");
+    }
+
+    #[test]
+    fn italic_is_marked_italic_and_links_underlined() {
+        let s = style_line("*it* [l](u)", Block::Normal, false);
+        assert!(s[1].italic && !s[1].underline);
+        assert!(s[6].underline && !s[6].italic);
     }
 
     #[test]

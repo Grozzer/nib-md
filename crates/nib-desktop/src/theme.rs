@@ -41,9 +41,18 @@ pub const NIGHT: Theme = Theme {
     selection: 0x3B4046,
 };
 
+/// Green phosphor on black, like an old CRT terminal.
+pub const PHOSPHOR: Theme = Theme {
+    name: "Phosphor",
+    background: 0x0A0F0A,
+    text: 0x33FF66,
+    dim: 0x1E9E46,
+    selection: 0x1F4A2A,
+};
+
 /// Every theme, for the contrast test.
 #[cfg(test)]
-pub const THEMES: [Theme; 4] = [SAND, PAPER, MOSS, NIGHT];
+pub const THEMES: [Theme; 5] = [SAND, PAPER, MOSS, NIGHT, PHOSPHOR];
 
 /// The colours for a theme chosen in the core.
 pub fn for_choice(choice: nib_core::config::ThemeChoice) -> Theme {
@@ -53,6 +62,7 @@ pub fn for_choice(choice: nib_core::config::ThemeChoice) -> Theme {
         Paper => PAPER,
         Moss => MOSS,
         Night => NIGHT,
+        Phosphor => PHOSPHOR,
     }
 }
 

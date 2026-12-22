@@ -119,6 +119,8 @@ pub enum Effect {
     SetTheme(crate::config::ThemeChoice),
     /// Use this font.
     SetFont(crate::config::FontChoice),
+    /// Show italic text this way.
+    SetItalic(crate::config::ItalicStyle),
     /// Blink the cursor, or not.
     SetCursorBlink(bool),
     /// Read the clipboard and send it back as [`Input::Paste`].
