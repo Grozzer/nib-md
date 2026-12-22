@@ -1098,7 +1098,7 @@ dependencies = [
 
 [[package]]
 name = "nib-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ropey",
  "toml",
@@ -1109,7 +1109,7 @@ dependencies = [
 
 [[package]]
 name = "nib-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "arboard",
  "fontdue",
@@ -1126,7 +1126,7 @@ dependencies = [
 
 [[package]]
 name = "nib-host"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "directories",
  "nib-core",
@@ -1135,7 +1135,7 @@ dependencies = [
 
 [[package]]
 name = "nib-term"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "arboard",
  "crossterm",

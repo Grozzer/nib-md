@@ -64,6 +64,42 @@ Filename: "{app}\nib.exe"; Description: "Start Nib"; Flags: nowait postinstall s
 [Code]
 const
   EnvKey = 'Environment';
+  { Where Windows keeps this app's uninstall entry (AppId plus "_is1"). }
+  UninstKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{E3D1AD6C-C3C1-4A1D-A69C-1C19DA2BD6E6}_is1';
+
+{ The version already installed, or '' if there is none. }
+function InstalledVersion(): string;
+begin
+  Result := '';
+  if not RegQueryStringValue(HKCU, UninstKey, 'DisplayVersion', Result) then
+    RegQueryStringValue(HKLM, UninstKey, 'DisplayVersion', Result);
+end;
+
+{ An upgrade says so in the title bar. }
+procedure InitializeWizard();
+var
+  Old: string;
+begin
+  Old := InstalledVersion();
+  if Old <> '' then
+    WizardForm.Caption := 'Upgrade Nib ' + Old + ' to {#MyVersion}';
+end;
+
+{ ...and at the top of the "Ready to install" page. }
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo,
+  MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+var
+  Old: string;
+begin
+  Result := '';
+  Old := InstalledVersion();
+  if Old <> '' then
+    Result := 'Upgrading Nib ' + Old + ' to {#MyVersion}.' + NewLine +
+      'Your writing, settings and open tabs are kept.' + NewLine + NewLine;
+  Result := Result + MemoDirInfo;
+  if MemoTasksInfo <> '' then
+    Result := Result + NewLine + NewLine + MemoTasksInfo;
+end;
 
 { True if Dir is not on the user's PATH yet. }
 function NeedsAddPath(Dir: string): Boolean;

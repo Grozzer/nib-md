@@ -425,7 +425,7 @@ impl Gui {
                                 .is_none()
                                 .then_some(Fullscreen::Borderless(None));
                             window.set_fullscreen(fs);
-                            opacity::after_resize(&window, self.app.opacity());
+                            opacity::after_style_change(&window, self.app.opacity());
                         }
                         Effect::SetTheme(t) => {
                             self.theme = theme::for_choice(t);
@@ -443,7 +443,10 @@ impl Gui {
                             window.request_redraw();
                         }
                         Effect::SetOpacity(percent) => opacity::set(&window, percent),
-                        Effect::SetAlwaysOnTop(on) => window.set_window_level(window_level(on)),
+                        Effect::SetAlwaysOnTop(on) => {
+                            window.set_window_level(window_level(on));
+                            opacity::after_style_change(&window, self.app.opacity());
+                        }
                         Effect::SetCursorBlink(on) => {
                             self.blink = on;
                             self.restart_blink();
@@ -599,7 +602,7 @@ impl ApplicationHandler<UserEvent> for Gui {
                 self.save_place();
                 self.sync_grid();
                 if let Some(w) = &self.window {
-                    opacity::after_resize(w, self.app.opacity());
+                    opacity::after_style_change(w, self.app.opacity());
                     w.request_redraw();
                 }
             }

@@ -17,10 +17,11 @@ pub fn set(window: &Window, percent: u8) {
     platform::set(handle.as_raw(), percent);
 }
 
-/// Call after the window is resized. On Windows, winit rewrites the window's
-/// style when it is maximised, restored or made full screen, which turns
-/// the fading off; this turns it back on. Other systems keep it.
-pub fn after_resize(window: &Window, percent: u8) {
+/// Call after anything that makes winit rewrite the window's style. On
+/// Windows it does so when the window is maximised, restored, made full
+/// screen or put on top, which turns the fading off; this turns it back on.
+/// Other systems keep it.
+pub fn after_style_change(window: &Window, percent: u8) {
     if cfg!(windows) && percent < 100 {
         set(window, percent);
     }
