@@ -147,7 +147,7 @@ Opens at the open file's folder (or the writing folder), with the folder's path 
 
 ### Settings
 
-Font, text size, theme, window opacity, italic shown as (underlined or slanted), column width, cursor blink, status bar on start, typewriter scrolling, autosave interval, new file opens in (a new tab or this tab), writing folder. Left and Right change a value, and changes apply immediately.
+Font, text size, theme, window opacity, always on top (`always_on_top`, keeps the window above other windows), italic shown as (underlined or slanted), column width, cursor blink, status bar on start, typewriter scrolling, autosave interval, new file opens in (a new tab or this tab), writing folder. Left and Right change a value, and changes apply immediately.
 
 ### Rules for every list
 
@@ -326,7 +326,7 @@ Use these unless told otherwise:
 `nib-term [FILE or FOLDER]` runs the same editor in a terminal: the Raspberry Pi's console with no desktop, a terminal window, or over SSH. It shares `config.toml`, `state.toml`, recovery copies and open tabs with the window, so do not run both at once on the same files.
 
 - **Colours.** With `COLORTERM=truecolor` (and on Windows) themes look as in the window. Other terminals get the nearest of their 256 colours. The Linux console, `TERM=dumb` and `NO_COLOR` use the terminal's own colours with dim, bold and reverse.
-- **What the terminal decides.** Font, text size, the window and its opacity. Settings leaves those rows out, and Ctrl+= says "The terminal sets the text size." "Italic shown as: Slanted" uses the terminal's italic.
+- **What the terminal decides.** Font, text size, the window, its opacity and whether it stays on top. Settings leaves those rows out, and Ctrl+= says "The terminal sets the text size." "Italic shown as: Slanted" uses the terminal's italic.
 - **Keys.** Most terminals cannot send Ctrl+Shift+letter, Ctrl+Enter, Ctrl+Tab or Ctrl+1 to 9 (Ctrl+I is Tab, Ctrl+3 is Esc). Terminals with the kitty keyboard protocol, and the Windows console, can, and Nib asks for it. Elsewhere Alt stands in: Alt+letter is Ctrl+Shift+letter (Alt+I italic, Alt+S save as), Alt+Space is Ctrl+Shift+Space, Alt+Enter is Ctrl+Enter, Alt+1 to 9 are Ctrl+1 to 9, and Alt+. / Alt+, (or Ctrl+Page Down / Up) are the next and previous tab. The F1 page lists these under "In a terminal".
 - **Writing folder.** There is no picker: Nib asks for the path, with `~` for the home folder, and refuses one that is not a folder.
 - **Clipboard.** The system clipboard when there is one. Copies also go to the terminal with OSC 52, so over SSH they reach your own computer's clipboard (not on the Linux console, which would print it). With no system clipboard, paste gives what was last copied in Nib; the terminal's own paste (often Ctrl+Shift+V) always works.

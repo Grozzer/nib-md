@@ -13,6 +13,7 @@ pub enum Row {
     TextSize,
     Theme,
     Opacity,
+    OnTop,
     Italic,
     ColumnWidth,
     CursorBlink,
@@ -23,11 +24,12 @@ pub enum Row {
     WritingFolder,
 }
 
-pub const ROWS: [Row; 12] = [
+pub const ROWS: [Row; 13] = [
     Row::Font,
     Row::TextSize,
     Row::Theme,
     Row::Opacity,
+    Row::OnTop,
     Row::Italic,
     Row::ColumnWidth,
     Row::CursorBlink,
@@ -74,6 +76,7 @@ impl Row {
             Row::TextSize => "Text size",
             Row::Theme => "Theme",
             Row::Opacity => "Window opacity",
+            Row::OnTop => "Always on top",
             Row::Italic => "Italic shown as",
             Row::ColumnWidth => "Column width",
             Row::CursorBlink => "Cursor blink",
@@ -125,6 +128,7 @@ impl App {
             Row::TextSize => config::size_label(s.text_size),
             Row::Theme => s.theme.name().into(),
             Row::Opacity => format!("{}%", s.opacity),
+            Row::OnTop => on_off(s.always_on_top),
             Row::Italic => s.italic.label().into(),
             Row::ColumnWidth => match s.column_width {
                 None => "Full width".into(),
@@ -212,6 +216,10 @@ impl App {
                 s.autosave_seconds = step(&AUTOSAVE, i, delta);
             }
             Row::NewFileTab => s.new_file_in_new_tab = !s.new_file_in_new_tab,
+            Row::OnTop => {
+                s.always_on_top = !s.always_on_top;
+                effects.push(Effect::SetAlwaysOnTop(s.always_on_top));
+            }
             Row::WritingFolder => return self.pick_folder(),
         }
         self.layout();

@@ -443,6 +443,7 @@ impl Gui {
                             window.request_redraw();
                         }
                         Effect::SetOpacity(percent) => opacity::set(&window, percent),
+                        Effect::SetAlwaysOnTop(on) => window.set_window_level(window_level(on)),
                         Effect::SetCursorBlink(on) => {
                             self.blink = on;
                             self.restart_blink();
@@ -494,7 +495,8 @@ impl ApplicationHandler<UserEvent> for Gui {
             .with_title(self.app.title())
             .with_inner_size(LogicalSize::new(DEFAULT_WINDOW.0, DEFAULT_WINDOW.1))
             .with_min_inner_size(LogicalSize::new(200.0, 120.0))
-            .with_window_icon(window_icon());
+            .with_window_icon(window_icon())
+            .with_window_level(window_level(self.app.always_on_top()));
         // Reopen where it was, if that place is still on a connected screen.
         if let Some(p) = self.app.window_place() {
             attrs = attrs
@@ -683,6 +685,15 @@ impl ApplicationHandler<UserEvent> for Gui {
             }
             _ => {}
         }
+    }
+}
+
+/// Above other windows, or not (the "Always on top" setting).
+fn window_level(on_top: bool) -> winit::window::WindowLevel {
+    if on_top {
+        winit::window::WindowLevel::AlwaysOnTop
+    } else {
+        winit::window::WindowLevel::Normal
     }
 }
 

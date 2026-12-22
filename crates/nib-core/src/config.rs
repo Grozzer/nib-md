@@ -171,6 +171,8 @@ pub struct Settings {
     pub opacity: u8,
     /// Ctrl+N while writing opens the new file in a new tab.
     pub new_file_in_new_tab: bool,
+    /// Keep the window above other windows.
+    pub always_on_top: bool,
 }
 
 impl Default for Settings {
@@ -187,6 +189,7 @@ impl Default for Settings {
             typewriter: false,
             opacity: 100,
             new_file_in_new_tab: true,
+            always_on_top: false,
         }
     }
 }
@@ -286,6 +289,7 @@ pub fn load(text: Option<&str>) -> (Settings, ConfigFile, Option<String>) {
         ("cursor_blink", &mut settings.cursor_blink),
         ("typewriter", &mut settings.typewriter),
         ("new_file_in_new_tab", &mut settings.new_file_in_new_tab),
+        ("always_on_top", &mut settings.always_on_top),
     ] {
         if let Some(v) = table.get(key) {
             match v.as_bool() {
@@ -361,6 +365,10 @@ impl ConfigFile {
         table.insert(
             "new_file_in_new_tab".into(),
             Value::Boolean(settings.new_file_in_new_tab),
+        );
+        table.insert(
+            "always_on_top".into(),
+            Value::Boolean(settings.always_on_top),
         );
         self.broken = false;
         toml::to_string(table).unwrap_or_default()
@@ -441,6 +449,12 @@ mod tests {
         let out = f.write(&s);
         assert!(out.contains("text_size = 2\n"));
         assert!(out.contains("column_width = \"full\"\n"));
+    }
+
+    #[test]
+    fn reads_always_on_top() {
+        assert!(load(Some("always_on_top = true")).0.always_on_top);
+        assert!(!load(None).0.always_on_top);
     }
 
     #[test]

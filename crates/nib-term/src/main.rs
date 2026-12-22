@@ -372,7 +372,8 @@ impl Tui {
                 Effect::ToggleFullscreen
                 | Effect::SetTextSize(_)
                 | Effect::SetFont(_)
-                | Effect::SetOpacity(_) => {}
+                | Effect::SetOpacity(_)
+                | Effect::SetAlwaysOnTop(_) => {}
             }
         }
     }

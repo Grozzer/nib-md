@@ -125,6 +125,8 @@ pub enum Effect {
     SetCursorBlink(bool),
     /// Make the whole window this opaque, in percent.
     SetOpacity(u8),
+    /// Keep the window above other windows, or not.
+    SetAlwaysOnTop(bool),
     /// Read the clipboard and send it back as [`Input::Paste`].
     ReadClipboard,
     /// Read this file off the UI thread and send it back as [`Input::Loaded`].

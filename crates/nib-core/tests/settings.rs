@@ -51,12 +51,14 @@ fn open_settings(a: &mut App) {
 fn settings_lists_every_setting_with_its_value() {
     let mut a = app("text");
     open_settings(&mut a);
-    let s = screen(&a);
+    // Tall enough for every row.
+    let s = a.view(COLS, 24).to_text();
     for label in [
         "Font",
         "Text size",
         "Theme",
         "Window opacity",
+        "Always on top",
         "Column width",
         "Cursor blink",
         "Status bar on start",
@@ -97,6 +99,9 @@ fn left_and_right_change_and_save_at_once() {
     let e = keys(&mut a, "<Left><Left><Left>");
     assert!(e.contains(&Effect::SetOpacity(100)), "stops at 100%");
     let e = keys(&mut a, "<Down><Right>");
+    assert!(e.contains(&Effect::SetAlwaysOnTop(true)));
+    assert!(config_text(&e).unwrap().contains("always_on_top = true"));
+    let e = keys(&mut a, "<Down><Right>");
     assert!(e.contains(&Effect::SetItalic(ItalicStyle::Slant)));
     assert!(config_text(&e).unwrap().contains("italic = \"slant\""));
     let e = keys(&mut a, "<Down><Right>");
@@ -124,7 +129,7 @@ fn left_and_right_change_and_save_at_once() {
 fn column_width_applies_immediately() {
     let mut a = app(&"word ".repeat(40));
     open_settings(&mut a);
-    keys(&mut a, "<Down><Down><Down><Down><Down><Right><Esc>");
+    keys(&mut a, "<Down><Down><Down><Down><Down><Down><Right><Esc>");
     let first = screen(&a).lines().nth(1).unwrap().to_string();
     assert!(first.trim().len() <= 50, "{first}");
     assert!(first.starts_with("     "), "centred");
@@ -181,7 +186,7 @@ fn status_bar_on_start_shows_it_now_too() {
     open_settings(&mut a);
     keys(
         &mut a,
-        "<Down><Down><Down><Down><Down><Down><Down><Right><Esc>",
+        "<Down><Down><Down><Down><Down><Down><Down><Down><Right><Esc>",
     );
     assert!(screen(&a).contains("2 words"));
 }
@@ -272,6 +277,7 @@ fn a_terminal_leaves_out_what_the_terminal_decides() {
     assert!(s.contains("Theme") && s.contains("Italic shown as"), "{s}");
     assert!(!s.contains("Font") && !s.contains("Text size"), "{s}");
     assert!(!s.contains("Window opacity"), "{s}");
+    assert!(!s.contains("Always on top"), "{s}");
     keys(&mut a, "<Esc><Esc>");
     let e = keys(&mut a, "<C-=>");
     assert!(config_text(&e).is_none());
