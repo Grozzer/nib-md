@@ -288,7 +288,7 @@ Use these unless told otherwise:
 - It is a graphical window, not a terminal app.
 - Ctrl+L switches colour theme rather than changing screen brightness.
 - Monospace fonts only, which keeps the app simpler and makes a terminal version possible later.
-- Italic is shown as underlined, because the pixel font has no italic.
+- Italic is shown as underlined, because the pixel font has no italic. Possible later option, a setting "Italic shown as": underlined (default) or slanted, using JetBrains Mono's real italic style and, for Departure Mono, pixels shifted to lean (synthetic slant). Not planned for a milestone yet.
 
 ## 14. Instructions for Claude Code
 
