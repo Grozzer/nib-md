@@ -131,12 +131,13 @@ impl LineInput {
 }
 
 /// The menu (Esc): label, shortcut.
-const MENU: [(&str, &str); 8] = [
+const MENU: [(&str, &str); 9] = [
     ("Keep writing", ""),
     ("Files", "Ctrl+O"),
     ("New file", "Ctrl+N"),
     ("New folder", "Ctrl+T"),
     ("Find", "Ctrl+F"),
+    ("Copy file path", ""),
     ("Change writing folder...", ""),
     ("Settings", ""),
     ("Quit", "Ctrl+Q"),
@@ -158,6 +159,8 @@ impl App {
     /// file opens, and nothing reopens the last file (or welcomes a new user).
     pub fn start(&mut self, arg: Option<PathBuf>, now: crate::time::Now) -> Vec<Effect> {
         self.now = now;
+        // Remember full paths, not ones relative to where Nib was started.
+        let arg = arg.map(|p| std::path::absolute(&p).unwrap_or(p));
         match arg {
             Some(p) if self.disk.list_dir(&p).is_ok() => {
                 self.root = Some(self.root_for_folder(&p));
@@ -191,17 +194,19 @@ impl App {
         }
     }
 
-    /// The top folder for a file: the writing folder if the file is in it,
-    /// the current one if that holds it, otherwise the file's own folder.
+    /// The top folder for browsing while a file is open: the current one if it
+    /// holds the file, else the writing folder, else the file's own folder.
     pub(super) fn root_for_file(&self, file: &Path) -> Option<PathBuf> {
         if let Some(r) = &self.root
             && file.starts_with(r)
         {
             return Some(r.clone());
         }
+        // The writing folder is remembered between runs and always browsed,
+        // even when the open file is somewhere else.
         match &self.state.library {
-            Some(lib) if file.starts_with(lib) => Some(lib.clone()),
-            _ => file.parent().map(Path::to_path_buf),
+            Some(lib) => Some(lib.clone()),
+            None => file.parent().map(Path::to_path_buf),
         }
     }
 
@@ -515,12 +520,37 @@ impl App {
                 self.screens.clear();
                 self.start_find();
             }
-            5 => return vec![Effect::PickFolder],
-            6 => self.notice = Some("The Settings screen arrives in milestone 6.".into()),
-            7 => return self.quit(),
+            5 => {
+                self.screens.clear();
+                return self.copy_path();
+            }
+            6 => return vec![Effect::PickFolder],
+            7 => self.notice = Some("The Settings screen arrives in milestone 6.".into()),
+            8 => return self.quit(),
             _ => {}
         }
         Vec::new()
+    }
+
+    /// Put the open file's full path (or the writing folder's) on the
+    /// clipboard.
+    pub(super) fn copy_path(&mut self) -> Vec<Effect> {
+        let path = self
+            .doc
+            .path()
+            .map(Path::to_path_buf)
+            .or_else(|| self.root.clone())
+            .or_else(|| self.state.library.clone());
+        match path {
+            Some(p) => {
+                self.notice = Some("Copied the path.".into());
+                vec![Effect::SetClipboard(p.to_string_lossy().into_owned())]
+            }
+            None => {
+                self.notice = Some("There is no file or folder to copy yet.".into());
+                Vec::new()
+            }
+        }
     }
 
     /// The folder picker answered: this is the writing folder now.

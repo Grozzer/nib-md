@@ -436,12 +436,12 @@ fn starting_with_a_folder_or_file_outside_the_writing_folder() {
     assert!(title(&app).starts_with(" Elsewhere"));
     keys(&mut app, "<Left>");
     assert!(title(&app).starts_with(" Elsewhere"), "never above it");
-    // A file: opens, and Ctrl+O browses its folder.
+    // A file: opens, and Ctrl+O still browses the writing folder.
     let mut app = s.app();
     app.start(Some(elsewhere.join("loose.md")), Now::at(0));
     assert_eq!(app.editor().text(), "Loose.");
     keys(&mut app, "<C-o>");
-    assert!(title(&app).starts_with(" Elsewhere"));
+    assert!(title(&app).starts_with(" Writing"), "{}", title(&app));
     // The writing folder is unchanged.
     let state = fs::read_to_string(s.data().join("state.toml")).unwrap();
     assert!(state.contains("Writing") && !state.contains("library = \"Elsewhere"));
@@ -726,4 +726,66 @@ fn filtering_hides_the_new_entries() {
     let mut app = s.in_stories();
     keys(&mut app, "new");
     assert!(!screen(&app).contains("New file..."));
+}
+
+// ----- remembering the writing folder, and copying paths -----
+
+#[test]
+fn the_writing_folder_is_remembered_and_browsed_whatever_file_is_open() {
+    let s = Setup::new();
+    let outside = s.t.0.join("outside.md");
+    fs::write(&outside, "Elsewhere.").unwrap();
+    {
+        let _ = s.app_with_folder();
+    }
+    // Next run, opening a file that is not in the writing folder.
+    let mut app = s.app();
+    app.start(Some(outside), Now::at(0));
+    keys(&mut app, "<C-o>");
+    assert!(title(&app).starts_with(" Writing"), "{}", title(&app));
+    // And with no file named at all.
+    let mut app = s.app();
+    app.start(None, Now::at(0));
+    keys(&mut app, "<C-o>");
+    assert!(title(&app).contains("Writing"));
+}
+
+#[test]
+fn command_line_paths_are_remembered_in_full() {
+    let s = Setup::new();
+    let mut app = s.app();
+    app.start(Some(PathBuf::from("not-there-yet.md")), Now::at(0));
+    assert!(app.path().unwrap().is_absolute(), "{:?}", app.path());
+}
+
+#[test]
+fn the_menu_and_a_click_on_the_path_line_copy_the_path() {
+    let s = Setup::new();
+    let mut app = s.in_stories();
+    keys(&mut app, "<Enter><Esc>");
+    let effects = keys(&mut app, "copy<Enter>");
+    let want = s
+        .stories()
+        .join("harbour.md")
+        .to_string_lossy()
+        .into_owned();
+    assert!(
+        effects.contains(&Effect::SetClipboard(want.clone())),
+        "{effects:?}"
+    );
+    assert!(screen(&app).contains("Copied the path."));
+    keys(&mut app, "<C-S-Space><C-S-Space>");
+    let click = Input::Mouse {
+        kind: nib_core::MouseKind::Down,
+        col: 5,
+        row: ROWS - 1,
+        shift: false,
+    };
+    let effects = app.handle(click, Now::at(2_000));
+    assert!(effects.contains(&Effect::SetClipboard(want)));
+    assert_eq!(
+        app.editor().cursor(),
+        0,
+        "the click did not move the cursor"
+    );
 }

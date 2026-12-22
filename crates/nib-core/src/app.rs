@@ -484,10 +484,7 @@ impl App {
                 col,
                 row,
                 shift,
-            } if writing => {
-                self.mouse(kind, col, row, shift);
-                Vec::new()
-            }
+            } if writing => self.mouse(kind, col, row, shift),
             Input::Scroll(rows) if writing => {
                 self.doc.editor.scroll(rows);
                 Vec::new()
@@ -948,9 +945,13 @@ impl App {
 
     // ----- mouse -----
 
-    fn mouse(&mut self, kind: MouseKind, col: usize, row: usize, shift: bool) {
+    fn mouse(&mut self, kind: MouseKind, col: usize, row: usize, shift: bool) -> Vec<Effect> {
         if self.prompt.is_some() || kind == MouseKind::Up {
-            return;
+            return Vec::new();
+        }
+        // Clicking the path line copies the path.
+        if kind == MouseKind::Down && self.bottom_line == BottomLine::Path && row + 1 == self.rows {
+            return self.copy_path();
         }
         if self.find.is_some() {
             self.find = None;
@@ -960,6 +961,7 @@ impl App {
         let x = col.saturating_sub(area.left);
         let extend = shift || kind == MouseKind::Drag;
         self.doc.editor.click(r, x, extend);
+        Vec::new()
     }
 
     fn change_text_size(&mut self, delta: isize) -> Vec<Effect> {

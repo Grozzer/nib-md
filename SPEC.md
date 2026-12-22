@@ -69,7 +69,7 @@ Do not add a GUI framework, web view, async runtime or Markdown parser. Ask befo
 
 - Nib works with ordinary folders and files. The **writing folder** is the folder Nib browses, for example `OneDrive\Writing`; it can hold files and folders nested as deep as you like. There are no projects or other groupings.
 - First run: show a short welcome with "Choose your writing folder", using the native picker. "Change writing folder..." in the menu picks another one.
-- Command line: `nib`, `nib <folder>` and `nib <file>`. With no argument, reopen the last file at its last cursor position. A folder (or a file's folder) outside the writing folder is browsed for that run only; it does not change the writing folder.
+- Command line: `nib`, `nib <folder>` and `nib <file>`. With no argument, reopen the last file at its last cursor position. The writing folder is remembered between runs, and Ctrl+O always browses it, even when the open file is somewhere else. A folder given on the command line that is outside the writing folder is browsed for that run only; it does not change the writing folder. Paths from the command line are stored in full.
 - Show `.md`, `.markdown` and `.txt` files, plus subfolders. Hide names starting with `.` (such as `.obsidian` and `.git`) and do not follow symlinks or junctions.
 - New files are `.md`, UTF-8 without BOM, with LF line endings, made in the folder being browsed (or the open file's folder). The name prompt is prefilled with today's date (`2026-12-21`), selected so that typing replaces it. New folders are made the same way.
 - Reject names Windows does not allow (reserved characters, `CON`, `NUL`, trailing dots or spaces) on every platform, with a one-line reason. Never overwrite an existing file.
@@ -99,7 +99,7 @@ There is one window and one screen at a time. Screens are drawn as text in the s
 
 ### Status bar (Ctrl+Shift+Space)
 
-Ctrl+Shift+Space cycles the bottom line: the status bar, then the open file's full path (or the writing folder's, with no file open; shortened from the left to fit), then nothing.
+Ctrl+Shift+Space cycles the bottom line: the status bar, then the open file's full path (or the writing folder's, with no file open; shortened from the left to fit), then nothing. Clicking the path line copies the full path, as does "Copy file path" in the menu.
 
 One line at the bottom: `Stories / harbour    1,204 words    Saved    17:44` (the file's folder and name).
 
@@ -113,6 +113,7 @@ The save state is one of `Saved`, `Unsaved`, `Saving` or `Not saved`. `Not saved
    New file                  Ctrl+N
    New folder                Ctrl+T
    Find                      Ctrl+F
+   Copy file path
    Change writing folder...
    Settings
    Quit                      Ctrl+Q

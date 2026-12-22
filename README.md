@@ -12,7 +12,7 @@ Install Rust (1.92 or later) from <https://rustup.rs>, then:
 cargo run --release -- path/to/file.md
 ```
 
-`nib` with no arguments reopens the last file where you left off (or, the first time, asks for your writing folder). `nib <folder>` browses a folder and `nib <file>` opens a file; a folder outside your writing folder is browsed for that run only, and a file that does not exist yet is created when you first save.
+`nib` with no arguments reopens the last file where you left off (or, the first time, asks for your writing folder). `nib <folder>` browses a folder and `nib <file>` opens a file; your writing folder is remembered and Ctrl+O always browses it; a folder outside it given on the command line is browsed for that run only, and a file that does not exist yet is created when you first save.
 
 On Linux (including Raspberry Pi OS) you also need the windowing and folder-picker development packages: `sudo apt install libxkbcommon-dev libwayland-dev libgtk-3-dev`.
 
@@ -32,7 +32,7 @@ On Linux (including Raspberry Pi OS) you also need the windowing and folder-pick
 | Ctrl+F | Find (Enter stays at the match, Esc goes back) |
 | Ctrl+G / Ctrl+Shift+G | Next / previous match |
 | Ctrl+S | Save now |
-| Ctrl+Shift+Space | Status bar, then file path, then nothing |
+| Ctrl+Shift+Space | Status bar, then file path (click it to copy), then nothing |
 | Ctrl+= / Ctrl+- | Larger / smaller text |
 | F11 | Full screen |
 | Ctrl+Q | Save and quit |
