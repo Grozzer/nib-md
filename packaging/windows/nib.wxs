@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Nib's Windows Installer package (WiX 5). Installs for every user of the PC
+  into Program Files, which needs administrator rights; the setup .exe
+  (nib.iss) installs for one user without them.
+
+    wix build nib.wxs -arch x64 -d Version=0.1.0 -d BinDir=C:\...\target\release
+        -d IconDir=C:\...\packaging\icons -o nib.msi
+
+  The release workflow (.github/workflows/release.yml) runs this.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- Keep UpgradeCode the same in every version, so a new one replaces the old. -->
+  <Package Name="Nib"
+           Manufacturer="Nib"
+           Version="$(var.Version)"
+           UpgradeCode="63887CCC-985B-4C26-AFA8-07A268C4C173"
+           Scope="perMachine"
+           Compressed="yes">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Nib is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Icon Id="nib.ico" SourceFile="$(var.IconDir)\nib.ico" />
+    <Property Id="ARPPRODUCTICON" Value="nib.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/Grozzer/nib-md" />
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLFOLDER" Name="Nib" />
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="Nib">
+      <ComponentGroupRef Id="NibFiles" />
+    </Feature>
+  </Package>
+
+  <Fragment>
+    <ComponentGroup Id="NibFiles" Directory="INSTALLFOLDER">
+      <Component>
+        <File Source="$(var.BinDir)\nib.exe">
+          <Shortcut Id="NibShortcut" Name="Nib" Directory="ProgramMenuFolder"
+                    WorkingDirectory="INSTALLFOLDER" Icon="nib.ico" />
+        </File>
+      </Component>
+      <Component>
+        <File Source="$(var.BinDir)\nib-term.exe">
+          <Shortcut Id="NibTermShortcut" Name="Nib (terminal)" Directory="ProgramMenuFolder"
+                    WorkingDirectory="INSTALLFOLDER" Icon="nib.ico" />
+        </File>
+      </Component>
+      <Component>
+        <File Source="$(var.IconDir)\nib.ico" />
+      </Component>
+      <!-- Nib on PATH, so "nib" and "nib-term" work in a terminal. -->
+      <Component Id="PathEntry" Guid="4BE042BD-2307-4AF8-8E8B-81B5413F13CF">
+        <RegistryValue Root="HKLM" Key="Software\Nib" Name="InstallDir" Type="string"
+                       Value="[INSTALLFOLDER]" KeyPath="yes" />
+        <Environment Id="PathVar" Name="PATH" Value="[INSTALLFOLDER]" Permanent="no"
+                     Part="last" Action="set" System="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

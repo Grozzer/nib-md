@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Nib (terminal)
+GenericName=Markdown writer
+Comment=Write Markdown files in a terminal
+Exec=nib-term %f
+Icon=nib-term
+Terminal=true
+Categories=Office;TextEditor;Utility;ConsoleOnly;
+Keywords=markdown;writing;notes;editor;terminal;

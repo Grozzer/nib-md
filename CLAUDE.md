@@ -9,6 +9,7 @@ A small keyboard-only Markdown writing app in Rust. SPEC.md is the source of tru
 - Lint: `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`
 - Run: `cargo run -- path/to/file.md`; terminal version: `cargo run -p nib-term -- path/to/file.md`
 - Time key presses on a big file (release build): `cargo run --release -- --measure path/to/1mb.md`. Targets are in SPEC.md section 10; results are recorded in README.md.
+- Release: push a tag `vX.Y.Z`; `.github/workflows/release.yml` builds the installers and zips (scripts in `packaging/`) and publishes a GitHub Release. Do not push or tag unless asked.
 - Snapshot without a window: `cargo run -- --snapshot out.png --size 800x480 --keys "Hello<Enter><C-End>" file.md`. Look at the PNG after any visual change. Key notation is documented in `crates/nib-core/src/input.rs` (`parse_keys`).
 
 fmt, clippy and tests must all pass before a milestone is finished. Commit at each milestone; do not push unless asked.

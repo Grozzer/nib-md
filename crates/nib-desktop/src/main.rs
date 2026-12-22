@@ -493,7 +493,8 @@ impl ApplicationHandler<UserEvent> for Gui {
         let mut attrs = Window::default_attributes()
             .with_title(self.app.title())
             .with_inner_size(LogicalSize::new(DEFAULT_WINDOW.0, DEFAULT_WINDOW.1))
-            .with_min_inner_size(LogicalSize::new(200.0, 120.0));
+            .with_min_inner_size(LogicalSize::new(200.0, 120.0))
+            .with_window_icon(window_icon());
         // Reopen where it was, if that place is still on a connected screen.
         if let Some(p) = self.app.window_place() {
             attrs = attrs
@@ -685,6 +686,22 @@ impl ApplicationHandler<UserEvent> for Gui {
     }
 }
 
+/// The icon for the title bar and taskbar (Windows and Linux; macOS takes
+/// it from the app bundle).
+fn window_icon() -> Option<winit::window::Icon> {
+    const PNG: &[u8] = include_bytes!("../../../packaging/icons/nib-64.png");
+    let mut reader = png::Decoder::new(std::io::Cursor::new(PNG))
+        .read_info()
+        .ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buf).ok()?;
+    if info.color_type != png::ColorType::Rgba {
+        return None;
+    }
+    buf.truncate(info.buffer_size());
+    winit::window::Icon::from_rgba(buf, info.width, info.height).ok()
+}
+
 /// Release builds on Windows have no console of their own. When started from
 /// one (for --help, --snapshot or --measure), write to it.
 #[cfg(all(windows, not(debug_assertions)))]
@@ -703,3 +720,12 @@ fn attach_console() {
 
 #[cfg(not(all(windows, not(debug_assertions))))]
 fn attach_console() {}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_window_icon_decodes() {
+        let icon = super::window_icon();
+        assert!(icon.is_some());
+    }
+}

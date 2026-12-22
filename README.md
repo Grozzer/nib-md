@@ -4,6 +4,34 @@ A small, keyboard-only writing app for Markdown files. It runs on Windows, Linux
 
 **Status: milestones 1 to 8.** Choose a writing folder, browse and manage its folders and files, and write Markdown with styling, list help, selection, copy and paste, undo, find and the mouse, in six colour themes and two fonts, with several files open in tabs. Your work is saved safely (see below). There is also a terminal version, `nib-term`, for a Raspberry Pi with no desktop or for writing over SSH (see "In a terminal").
 
+## Install
+
+Download from the [Releases page](https://github.com/Grozzer/nib-md/releases):
+
+| System | Download | Notes |
+|---|---|---|
+| Windows | `nib-VERSION-windows-x64-setup.exe` | Installs for you only, no administrator rights needed. Adds Start menu shortcuts and, if you leave it ticked, puts `nib` and `nib-term` on your PATH. |
+| Windows (managed PCs) | `nib-VERSION-windows-x64.msi` | Installs for everyone into Program Files (needs administrator rights) and adds Nib to the system PATH. |
+| Windows, no install | `nib-VERSION-windows-x64.zip` | `nib.exe` and `nib-term.exe`: run them from anywhere. |
+| macOS | `nib-VERSION-macos.dmg` | Drag Nib to Applications. Nib is not signed by Apple, so the first time, open it, then allow it in System Settings, Privacy & Security ("Open Anyway"). The terminal version is inside the app: `/Applications/Nib.app/Contents/MacOS/nib-term`. |
+| macOS, no install | `nib-VERSION-macos-universal.zip` | `nib` and `nib-term` for Apple Silicon and Intel Macs. |
+| Debian, Ubuntu, Raspberry Pi OS | `nib_VERSION_amd64.deb` (PC) or `_arm64.deb` (Pi, 64-bit) | `sudo apt install ./nib_VERSION_arm64.deb`. Needs Debian 12, Ubuntu 22.04 or later. |
+| Pi with no desktop | `nib-term_VERSION_arm64.deb` | The terminal version only; needs no desktop libraries. |
+| Linux, no install | `nib-VERSION-linux-x86_64.tar.gz` or `-arm64.tar.gz` | `nib` and `nib-term`. The window version needs GTK 3. |
+
+`SHA256SUMS.txt` lists each file's checksum.
+
+### Making a release
+
+Push a version tag; GitHub Actions (`.github/workflows/release.yml`) tests on Windows, macOS and Linux (PC and ARM), builds everything above and publishes the release:
+
+```
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+A tag with a hyphen (`v0.2.0-rc.1`) makes a pre-release. "Run workflow" on the Actions page builds everything without releasing. Update `version` in the crates' `Cargo.toml` files to match. The icon is drawn by `cargo run -p nib-desktop --example make_icons`; the installers' scripts are in `packaging/`.
+
 ## Build and run
 
 Install Rust (1.92 or later) from <https://rustup.rs>, then:

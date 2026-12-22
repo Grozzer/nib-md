@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Nib
+GenericName=Markdown writer
+Comment=Write Markdown files with only the keyboard
+Exec=nib %f
+Icon=nib
+Terminal=false
+Categories=Office;TextEditor;Utility;
+MimeType=text/markdown;text/x-markdown;text/plain;
+Keywords=markdown;writing;notes;editor;
