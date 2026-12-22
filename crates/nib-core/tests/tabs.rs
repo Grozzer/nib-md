@@ -442,3 +442,30 @@ fn the_setting_can_keep_new_files_in_this_tab() {
     assert_eq!(app.tab_count(), 1);
     assert_eq!(name(&app), "chapter");
 }
+
+#[test]
+fn ctrl_shift_angle_brackets_also_switch_tabs() {
+    let t = TempDir::new();
+    let mut app = t.with_tabs(&["b", "c"]);
+    let press = |app: &mut App, c: char| {
+        app.handle(
+            Input::Key(nib_core::KeyPress {
+                key: nib_core::Key::Char(c),
+                ctrl: true,
+                shift: true,
+                alt: false,
+            }),
+            Now::at(0),
+        );
+    };
+    // As most layouts send them, and as ',' and '.' with Shift.
+    press(&mut app, '<');
+    assert_eq!(name(&app), "b");
+    keys(&mut app, "<C-S-,>");
+    assert_eq!(name(&app), "a");
+    keys(&mut app, "<C-S-.>");
+    assert_eq!(name(&app), "b");
+    press(&mut app, '>');
+    press(&mut app, '>');
+    assert_eq!(name(&app), "a", "round the end");
+}

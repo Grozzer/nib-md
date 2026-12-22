@@ -106,6 +106,10 @@ impl App {
                 pick("Control+Shift+Tab or Cmd+Shift+[", "Ctrl+Shift+Tab"),
                 "Previous tab",
             ),
+            K(
+                s("Ctrl+Shift+< / Ctrl+Shift+>"),
+                "Previous / next tab, where Ctrl+Tab is taken",
+            ),
             K(s("Ctrl+W"), "Close the tab (saving first)"),
             Heading("Screen"),
             K(

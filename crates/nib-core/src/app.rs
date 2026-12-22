@@ -614,6 +614,9 @@ impl App {
         let opening = matches!(self.screens.last(), Some(Screen::Opening { .. }));
         let effects = match (k.key, k.shift) {
             (Key::Tab, shift) if !opening => self.step_tab(if shift { -1 } else { 1 }),
+            // Ctrl+Shift+< and > too: Windows Terminal keeps Ctrl+Tab.
+            (Char(',' | '<'), true) if !opening => self.step_tab(-1),
+            (Char('.' | '>'), true) if !opening => self.step_tab(1),
             (Char('w'), _) if !opening => {
                 self.screens.clear();
                 self.close_tab()

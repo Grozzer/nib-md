@@ -90,6 +90,7 @@ Several files can be open at once, one per tab, each with its own cursor, undo h
 | Ctrl+1 to Ctrl+8 | Go to tab 1 to 8 |
 | Ctrl+9 | Go to the last tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
+| Ctrl+Shift+> / Ctrl+Shift+< | Next / previous tab too (Windows Terminal keeps Ctrl+Tab) |
 | Ctrl+W | Close the tab, saving first (asks if it cannot be saved) |
 
 Opening a file that is already open goes to its tab. "Open tabs" in the menu (Ctrl+T) lists them. Leaving a tab saves it; a tab in the background still retries a save that failed, and when you come back to it Nib checks whether the file changed elsewhere, as it does for the open file. Closing the last tab opens Files. The same tabs reopen next time, and each is read only when you first go to it, so starting does not download every file from OneDrive.
