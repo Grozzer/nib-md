@@ -25,6 +25,10 @@ pub enum Screen {
     Settings {
         selected: usize,
     },
+    /// The keyboard shortcuts, scrolled this many rows.
+    Shortcuts {
+        scroll: usize,
+    },
     /// Waiting for a file to load; Esc cancels.
     Opening {
         name: String,
@@ -135,7 +139,7 @@ impl LineInput {
 }
 
 /// The menu (Esc): label, shortcut.
-const MENU: [(&str, &str); 9] = [
+const MENU: [(&str, &str); 10] = [
     ("Keep writing", ""),
     ("Files", "Ctrl+O"),
     ("New file", "Ctrl+N"),
@@ -144,6 +148,7 @@ const MENU: [(&str, &str); 9] = [
     ("Copy file path", ""),
     ("Change writing folder...", ""),
     ("Settings", ""),
+    ("Keyboard shortcuts", "F1"),
     ("Quit", "Ctrl+Q"),
 ];
 const MENU_FILES: usize = 1;
@@ -395,6 +400,10 @@ impl App {
                 let selected = *selected;
                 self.settings_key(selected, k)
             }
+            Screen::Shortcuts { scroll } => {
+                let scroll = *scroll;
+                self.shortcuts_key(scroll, k)
+            }
             Screen::Welcome { selected } => match k.key {
                 Key::Up | Key::Down => {
                     *selected = 1 - *selected;
@@ -534,7 +543,8 @@ impl App {
             }
             6 => return vec![Effect::PickFolder],
             7 => self.screens.push(Screen::Settings { selected: 0 }),
-            8 => return self.quit(),
+            8 => self.screens.push(Screen::Shortcuts { scroll: 0 }),
+            9 => return self.quit(),
             _ => {}
         }
         Vec::new()
@@ -845,6 +855,7 @@ impl App {
                 }
             }
             Screen::Settings { selected } => self.draw_settings(grid, *selected),
+            Screen::Shortcuts { scroll } => self.draw_shortcuts(grid, *scroll),
             Screen::Opening { name, .. } => {
                 grid.put_str(
                     left,

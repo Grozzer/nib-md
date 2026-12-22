@@ -219,12 +219,21 @@ impl App {
     pub(super) fn draw_settings(&self, grid: &mut Grid, selected: usize) {
         let area = text_area(grid.cols, grid.rows, self.column_limit().min(72));
         let (left, right) = (area.left, area.left + area.width);
-        grid.put_str(left, 1, "Settings", right, Style::default());
-        for (i, row) in ROWS.iter().enumerate() {
-            let y = 3 + i;
-            if y + 1 >= grid.rows {
-                break;
-            }
+        // The title and the hint only when there is room for some rows too.
+        let top = if grid.rows >= 8 { 3 } else { 0 };
+        let end = if grid.rows >= 5 {
+            grid.rows - 1
+        } else {
+            grid.rows
+        };
+        let visible = end.saturating_sub(top).max(1);
+        // Scroll just enough to keep the selected row in view.
+        let first = (selected + 1).saturating_sub(visible);
+        if top > 0 {
+            grid.put_str(left, 1, "Settings", right, Style::default());
+        }
+        for (i, row) in ROWS.iter().enumerate().skip(first).take(visible) {
+            let y = top + i - first;
             let mark = if i == selected { "> " } else { "  " };
             let label_end = grid.put_str(
                 left,
@@ -254,13 +263,14 @@ impl App {
             };
             grid.put_str(x, y, &value, right, style);
         }
-        let bottom = grid.rows.saturating_sub(1);
-        grid.put_str(
-            left,
-            bottom,
-            "Left and Right change a setting. Esc goes back.",
-            right,
-            Style::DIM,
-        );
+        if end < grid.rows {
+            grid.put_str(
+                left,
+                end,
+                "Left and Right change a setting. Esc goes back.",
+                right,
+                Style::DIM,
+            );
+        }
     }
 }

@@ -117,8 +117,13 @@ The save state is one of `Saved`, `Unsaved`, `Saving` or `Not saved`. `Not saved
    Copy file path
    Change writing folder...
    Settings
+   Keyboard shortcuts        F1
    Quit                      Ctrl+Q
 ```
+
+"Keyboard shortcuts" lists every key, grouped (writing, find, Markdown, files, lists, screen) and named as the system names them (Cmd and Option on macOS). Up, Down, Page Up, Page Down, Home and End scroll it; Esc or F1 goes back.
+
+Screens taller than the window (Settings, Keyboard shortcuts) scroll to keep the selected row in view; a very short window drops the title and the hint line first.
 
 ### Files (Ctrl+O)
 
@@ -159,6 +164,7 @@ Font, text size, theme, window opacity, italic shown as (underlined or slanted),
 | Ctrl+S | Save now |
 | Ctrl+= / Ctrl+- | Larger / smaller text |
 | F11 | Full screen |
+| F1 | Keyboard shortcuts |
 | Ctrl+Q | Save and quit |
 | Arrows | Move; Up and Down follow wrapped lines and remember the column |
 | Ctrl+Left / Right | Move by word |

@@ -46,6 +46,7 @@ Nib has been built and run on Windows 11. Its code compiles for 64-bit ARM Linux
 | Ctrl+= / Ctrl+- | Larger / smaller text |
 | Ctrl+L | Next colour theme (Sand, Paper, Moss, Night, Phosphor, CRT) |
 | F11 | Full screen |
+| F1 | Keyboard shortcuts (also in the menu) |
 | Ctrl+Q | Save and quit |
 
 The mouse places the cursor (Shift+click or drag to select) and the wheel scrolls.

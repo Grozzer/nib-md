@@ -179,3 +179,73 @@ fn status_bar_on_start_shows_it_now_too() {
     );
     assert!(screen(&a).contains("2 words"));
 }
+
+fn resize(a: &mut App, cols: usize, rows: usize) {
+    a.handle(Input::Resize { cols, rows }, Now::at(0));
+}
+
+#[test]
+fn settings_scroll_to_keep_the_selected_row_in_view() {
+    let mut a = app("text");
+    resize(&mut a, COLS, 9);
+    open_settings(&mut a);
+    let s = a.view(COLS, 9).to_text();
+    assert!(s.contains("Font") && !s.contains("Writing folder"), "{s}");
+    keys(&mut a, "<End>");
+    let s = a.view(COLS, 9).to_text();
+    assert!(s.contains("> Writing folder"), "{s}");
+    assert!(!s.contains("Font"), "scrolled past the first rows:\n{s}");
+    assert!(s.contains("Esc goes back"));
+    // Even in a tiny window the selected row shows.
+    resize(&mut a, COLS, 3);
+    keys(&mut a, "<Up><Up>");
+    let s = a.view(COLS, 3).to_text();
+    assert!(s.contains("> Typewriter scrolling"), "{s}");
+}
+
+#[test]
+fn f1_and_the_menu_show_the_shortcuts() {
+    let mut a = app("text");
+    keys(&mut a, "<F1>");
+    assert!(matches!(a.screens().last(), Some(Screen::Shortcuts { .. })));
+    let s = screen(&a);
+    assert!(s.contains("Keyboard shortcuts"), "{s}");
+    assert!(
+        s.contains("Ctrl+Left / Right") && s.contains("Move by word"),
+        "{s}"
+    );
+    assert!(!s.contains("Full screen"), "the end is further down:\n{s}");
+    keys(&mut a, "<End>");
+    let s = screen(&a);
+    assert!(s.contains("Full screen") && s.contains("F11"), "{s}");
+    keys(&mut a, "<F1>");
+    assert!(a.screens().is_empty(), "F1 again goes back");
+    keys(&mut a, "<Esc>keyboard<Enter>");
+    assert!(matches!(a.screens().last(), Some(Screen::Shortcuts { .. })));
+    keys(&mut a, "<Esc>");
+    assert!(a.screens().is_empty());
+    assert_eq!(a.editor().text(), "text", "nothing was typed");
+}
+
+#[test]
+fn shortcuts_use_mac_names_on_a_mac() {
+    let mut a = app("text");
+    a.set_mac(true);
+    keys(&mut a, "<F1>");
+    let s = screen(&a);
+    assert!(s.contains("Option+Left / Right"), "{s}");
+    assert!(s.contains("Cmd+A") && !s.contains("Ctrl+A"), "{s}");
+    keys(&mut a, "<End>");
+    assert!(screen(&a).contains("Cmd+Ctrl+F"));
+}
+
+#[test]
+fn shortcuts_fit_a_narrow_window() {
+    let mut a = app("text");
+    resize(&mut a, 30, 12);
+    keys(&mut a, "<F1>");
+    let s = a.view(30, 12).to_text();
+    // Too narrow for two columns: each action goes under its keys.
+    assert!(s.contains("Arrows"), "{s}");
+    assert!(s.lines().all(|l| l.chars().count() <= 30));
+}

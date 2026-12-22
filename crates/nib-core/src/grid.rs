@@ -23,6 +23,14 @@ impl Style {
         italic: false,
         code: false,
     };
+    pub const BOLD: Style = Style {
+        bold: true,
+        dim: false,
+        underline: false,
+        strike: false,
+        italic: false,
+        code: false,
+    };
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

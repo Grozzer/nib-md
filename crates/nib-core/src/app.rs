@@ -16,6 +16,7 @@ use crate::time::Now;
 
 mod files;
 mod settings;
+mod shortcuts;
 pub use files::{FileList, LineInput, NamePrompt, NamePurpose, Screen, load_file};
 
 /// Files larger than this open with a warning.
@@ -559,6 +560,16 @@ impl App {
         if !k.ctrl {
             return match k.key {
                 F(11) => Some(vec![Effect::ToggleFullscreen]),
+                F(1) => {
+                    self.find = None;
+                    // F1 again goes back.
+                    if matches!(self.screens.last(), Some(Screen::Shortcuts { .. })) {
+                        self.screens.pop();
+                    } else {
+                        self.screens.push(Screen::Shortcuts { scroll: 0 });
+                    }
+                    Some(Vec::new())
+                }
                 _ => None,
             };
         }
