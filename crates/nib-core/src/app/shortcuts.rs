@@ -87,6 +87,7 @@ impl App {
             K(s("Ctrl+N"), "New file"),
             K(s("Ctrl+T"), "New folder"),
             K(s("Ctrl+S"), "Save now"),
+            K(s("Ctrl+Shift+S"), "Save as a new file and carry on in it"),
             K(s("Ctrl+Q"), "Save and quit"),
             Heading("In a list"),
             K("Up / Down, Page Up / Down".into(), "Move"),

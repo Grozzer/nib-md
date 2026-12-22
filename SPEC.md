@@ -113,6 +113,7 @@ The save state is one of `Saved`, `Unsaved`, `Saving` or `Not saved`. `Not saved
    Files                     Ctrl+O
    New file                  Ctrl+N
    New folder                Ctrl+T
+   Save as new file...       Ctrl+Shift+S
    Find                      Ctrl+F
    Copy file path
    Change writing folder...
@@ -162,6 +163,7 @@ Font, text size, theme, window opacity, italic shown as (underlined or slanted),
 | Ctrl+O | Files |
 | Ctrl+N / Ctrl+T | New file / new folder |
 | Ctrl+S | Save now |
+| Ctrl+Shift+S | Save as a new file: asks for a name (suggesting "name copy"), writes the text there and carries on in the new file. The old file keeps what it last saved. Never overwrites an existing file. |
 | Ctrl+= / Ctrl+- | Larger / smaller text |
 | F11 | Full screen |
 | F1 | Keyboard shortcuts |

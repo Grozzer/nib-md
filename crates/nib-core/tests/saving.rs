@@ -704,3 +704,57 @@ fn a_long_path_is_shortened_from_the_left() {
     );
     assert_eq!(app.path_line(1000), full);
 }
+
+// ----- save as a new file -----
+
+#[test]
+fn save_as_writes_a_new_file_and_carries_on_there() {
+    let s = Setup::new(b"hello");
+    let mut app = s.app(0);
+    keys(&mut app, 0, "<C-End>!");
+    keys(&mut app, 100, "<C-S-s>");
+    assert!(screen(&app).contains("a copy"), "suggests a name");
+    keys(&mut app, 100, "b<Enter>");
+    let b = s.t.folder().join("b.md");
+    assert_eq!(fs::read_to_string(&b).unwrap(), "hello!");
+    assert_eq!(
+        s.on_disk(),
+        "hello",
+        "the old file keeps what it last saved"
+    );
+    assert_eq!(app.path(), Some(b.as_path()));
+    assert_eq!(app.save_state(), SaveState::Saved);
+    assert!(s.t.recovery_files().is_empty(), "nothing left to recover");
+    // Carry on writing: saves go to the new file only.
+    keys(&mut app, 200, "?<C-s>");
+    assert_eq!(fs::read_to_string(&b).unwrap(), "hello!?");
+    assert_eq!(s.on_disk(), "hello");
+    // The cursor and undo history come along.
+    keys(&mut app, 300, "<C-z><C-z>");
+    assert_eq!(app.text(), "hello");
+}
+
+#[test]
+fn save_as_never_overwrites_a_file() {
+    let s = Setup::new(b"hello");
+    let b = s.t.folder().join("b.md");
+    fs::write(&b, "other").unwrap();
+    let mut app = s.app(0);
+    keys(&mut app, 0, "!<C-S-s>b<Enter>");
+    assert_eq!(fs::read_to_string(&b).unwrap(), "other");
+    assert!(screen(&app).contains("already a file called b.md"));
+    assert_eq!(app.path(), Some(s.file.as_path()));
+    // Esc goes back to the text, still unsaved and still in the first file.
+    keys(&mut app, 0, "<Esc>");
+    assert_eq!(app.text(), "!hello");
+    assert_eq!(app.save_state(), SaveState::Unsaved);
+}
+
+#[test]
+fn save_as_is_refused_for_a_file_that_is_not_utf8() {
+    let s = Setup::new(b"caf\xE9");
+    let mut app = s.app(0);
+    keys(&mut app, 0, "<C-S-s>b<Enter>");
+    assert!(!s.t.folder().join("b.md").exists());
+    assert_eq!(fs::read(&s.file).unwrap(), b"caf\xE9");
+}

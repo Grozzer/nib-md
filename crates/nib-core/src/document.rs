@@ -472,6 +472,39 @@ impl Document {
         Err("Could not find a free name for the copy.".into())
     }
 
+    /// "Save as new file": write this text to `path`, which must not exist
+    /// yet, and carry on in it, keeping the cursor and undo history. The old
+    /// file keeps what it last saved. Its recovery copy is no longer needed:
+    /// the text is safe in the new file.
+    pub fn save_as(&mut self, io: &mut Io, path: PathBuf) -> Result<(), String> {
+        if self.read_only {
+            return Err(
+                "This file is not UTF-8 text, so Nib cannot save a copy without changing it."
+                    .into(),
+            );
+        }
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let bytes = self.bytes();
+        match io.disk.write_new(&path, &bytes) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                return Err(format!("There is already a file called {name}."));
+            }
+            Err(e) => return Err(format!("Could not save {name}: {e}")),
+        }
+        let old = self.path.replace(path.clone());
+        if let Some(rec) = io.recovery {
+            let _ = rec.remove(io.disk, old.as_deref());
+        }
+        let stamp = io.disk.stamp(&path).ok().flatten();
+        self.on_disk = Some(OnDisk { bytes, stamp });
+        self.mark_saved(io);
+        Ok(())
+    }
+
     /// "Load the latest version": take the file's contents. This text is kept
     /// aside in the recovery folder rather than thrown away.
     pub fn use_other(&mut self, io: &mut Io, other: Vec<u8>) {

@@ -589,6 +589,11 @@ impl App {
                 self.ask_new_folder();
                 Vec::new()
             }
+            (Char('s'), true) => {
+                self.find = None;
+                self.ask_save_as();
+                Vec::new()
+            }
             (Char('s'), _) => {
                 let r = self.save_now();
                 self.after_save(r, true)

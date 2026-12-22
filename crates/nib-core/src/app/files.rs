@@ -51,6 +51,7 @@ pub struct FileList {
 pub enum NamePurpose {
     NewFile { dir: PathBuf },
     NewFolder { dir: PathBuf },
+    SaveAs { dir: PathBuf },
     Rename { path: PathBuf, is_file: bool },
 }
 
@@ -139,11 +140,12 @@ impl LineInput {
 }
 
 /// The menu (Esc): label, shortcut.
-const MENU: [(&str, &str); 10] = [
+const MENU: [(&str, &str); 11] = [
     ("Keep writing", ""),
     ("Files", "Ctrl+O"),
     ("New file", "Ctrl+N"),
     ("New folder", "Ctrl+T"),
+    ("Save as new file...", "Ctrl+Shift+S"),
     ("Find", "Ctrl+F"),
     ("Copy file path", ""),
     ("Change writing folder...", ""),
@@ -533,18 +535,19 @@ impl App {
             1 => self.open_files(),
             2 => self.ask_new_file(),
             3 => self.ask_new_folder(),
-            4 => {
+            4 => self.ask_save_as(),
+            5 => {
                 self.screens.clear();
                 self.start_find();
             }
-            5 => {
+            6 => {
                 self.screens.clear();
                 return self.copy_path();
             }
-            6 => return vec![Effect::PickFolder],
-            7 => self.screens.push(Screen::Settings { selected: 0 }),
-            8 => self.screens.push(Screen::Shortcuts { scroll: 0 }),
-            9 => return self.quit(),
+            7 => return vec![Effect::PickFolder],
+            8 => self.screens.push(Screen::Settings { selected: 0 }),
+            9 => self.screens.push(Screen::Shortcuts { scroll: 0 }),
+            10 => return self.quit(),
             _ => {}
         }
         Vec::new()
@@ -615,6 +618,57 @@ impl App {
             input: LineInput::new(&today, true),
             error: None,
         });
+    }
+
+    /// Ctrl+Shift+S: ask for a name to save this text under, in the open
+    /// file's folder (or the browser's, or the writing folder).
+    pub(super) fn ask_save_as(&mut self) {
+        if self.doc.is_read_only() {
+            self.notice = Some(
+                "This file is not UTF-8 text, so Nib cannot save a copy without changing it."
+                    .into(),
+            );
+            return;
+        }
+        let Some(dir) = self.new_item_dir() else {
+            self.notice = Some("Choose your writing folder first.".into());
+            self.screens = vec![Screen::Welcome { selected: 0 }];
+            return;
+        };
+        let suggestion = match self.doc.path().and_then(Path::file_stem) {
+            Some(stem) => format!("{} copy", stem.to_string_lossy()),
+            None => self.now.local.date(),
+        };
+        self.name_prompt = Some(NamePrompt {
+            purpose: NamePurpose::SaveAs { dir },
+            label: "Save as new file:".into(),
+            input: LineInput::new(&suggestion, true),
+            error: None,
+        });
+    }
+
+    fn save_as(&mut self, dir: &Path, typed: &str) -> Result<Vec<Effect>, String> {
+        let name = names::new_file_name(typed)?;
+        let path = dir.join(&name);
+        // Write first, so the old file is only left once the new one holds
+        // the text.
+        self.remember_cursor();
+        let (doc, mut io) = self.io();
+        doc.save_as(&mut io, path.clone())?;
+        if self.root.as_deref().is_none_or(|r| !path.starts_with(r)) {
+            self.root = self.root_for_file(&path);
+        }
+        self.state.remember_cursor(&path, self.doc.editor.cursor());
+        self.state.last_file = Some(path.clone());
+        self.write_state();
+        self.screens.clear();
+        self.refresh_lists();
+        self.notice = Some(format!("Saved as {name}."));
+        Ok(vec![
+            Effect::SetTitle(self.title()),
+            Effect::WatchFile(Some(path)),
+            Effect::Redraw,
+        ])
     }
 
     pub(super) fn ask_new_folder(&mut self) {
@@ -716,6 +770,7 @@ impl App {
         let result = match &p.purpose {
             NamePurpose::NewFile { dir } => self.create_file(dir, &typed),
             NamePurpose::NewFolder { dir } => self.create_folder(dir, &typed),
+            NamePurpose::SaveAs { dir } => self.save_as(dir, &typed),
             NamePurpose::Rename { path, is_file } => self.rename(path, *is_file, &typed),
         };
         match result {

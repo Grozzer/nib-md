@@ -42,6 +42,7 @@ Nib has been built and run on Windows 11. Its code compiles for 64-bit ARM Linux
 | Ctrl+F | Find (Enter stays at the match, Esc goes back) |
 | Ctrl+G / Ctrl+Shift+G | Next / previous match |
 | Ctrl+S | Save now |
+| Ctrl+Shift+S | Save as a new file in the same folder, then carry on writing in it (the old file keeps what it last saved) |
 | Ctrl+Shift+Space | Status bar, then file path (click it to copy), then nothing |
 | Ctrl+= / Ctrl+- | Larger / smaller text |
 | Ctrl+L | Next colour theme (Sand, Paper, Moss, Night, Phosphor, CRT) |
