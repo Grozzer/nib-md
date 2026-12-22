@@ -21,6 +21,10 @@ pub enum Screen {
     },
     Menu(ListView),
     Files(FileList),
+    /// The Settings screen, with the selected row.
+    Settings {
+        selected: usize,
+    },
     /// Waiting for a file to load; Esc cancels.
     Opening {
         name: String,
@@ -387,6 +391,10 @@ impl App {
                 }
                 Vec::new()
             }
+            Screen::Settings { selected } => {
+                let selected = *selected;
+                self.settings_key(selected, k)
+            }
             Screen::Welcome { selected } => match k.key {
                 Key::Up | Key::Down => {
                     *selected = 1 - *selected;
@@ -525,7 +533,7 @@ impl App {
                 return self.copy_path();
             }
             6 => return vec![Effect::PickFolder],
-            7 => self.notice = Some("The Settings screen arrives in milestone 6.".into()),
+            7 => self.screens.push(Screen::Settings { selected: 0 }),
             8 => return self.quit(),
             _ => {}
         }
@@ -836,6 +844,7 @@ impl App {
                     row += 1;
                 }
             }
+            Screen::Settings { selected } => self.draw_settings(grid, *selected),
             Screen::Opening { name, .. } => {
                 grid.put_str(
                     left,

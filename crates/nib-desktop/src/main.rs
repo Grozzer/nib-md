@@ -4,6 +4,7 @@
 mod clock;
 mod config;
 mod keys;
+mod measure;
 mod render;
 mod theme;
 
@@ -44,6 +45,8 @@ struct Args {
     snapshot: Option<PathBuf>,
     size: (u32, u32),
     keys: String,
+    /// Time typing in FILE without a window, and print the results.
+    measure: bool,
 }
 
 fn parse_args() -> Result<Args, lexopt::Error> {
@@ -53,6 +56,7 @@ fn parse_args() -> Result<Args, lexopt::Error> {
         snapshot: None,
         size: (DEFAULT_WINDOW.0 as u32, DEFAULT_WINDOW.1 as u32),
         keys: String::new(),
+        measure: false,
     };
     let mut parser = lexopt::Parser::from_env();
     while let Some(arg) = parser.next()? {
@@ -69,9 +73,10 @@ fn parse_args() -> Result<Args, lexopt::Error> {
                 args.size = (w, h);
             }
             Long("keys") => args.keys = parser.value()?.parse()?,
+            Long("measure") => args.measure = true,
             Long("help") | Short('h') => {
                 println!(
-                    "Usage: nib [FILE]\n       nib --snapshot OUT.png [--size 800x480] [--keys KEYS] [FILE]"
+                    "Usage: nib [FILE or FOLDER]\n       nib --snapshot OUT.png [--size 800x480] [--keys KEYS] [FILE]\n       nib --measure FILE"
                 );
                 std::process::exit(0);
             }
@@ -89,6 +94,7 @@ fn data_dir() -> Option<PathBuf> {
 }
 
 fn main() -> ExitCode {
+    attach_console();
     let args = match parse_args() {
         Ok(a) => a,
         Err(e) => {
@@ -96,6 +102,22 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if args.measure {
+        return match args.path.as_deref().map(measure::run) {
+            Some(Ok(report)) => {
+                println!("{report}");
+                ExitCode::SUCCESS
+            }
+            Some(Err(e)) => {
+                eprintln!("{APP_NAME}: {e}");
+                ExitCode::FAILURE
+            }
+            None => {
+                eprintln!("{APP_NAME}: --measure needs a file");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if let Some(out) = &args.snapshot {
         // Snapshots never write anything and use default settings, so they
         // look the same on every machine.
@@ -128,21 +150,31 @@ fn main() -> ExitCode {
 fn snapshot(mut app: App, out: &Path, (w, h): (u32, u32), keys: &str) -> Result<(), String> {
     let now = Now::at(0);
     let mut painter = Painter::new(FontFace::departure_mono(), app.text_size());
+    let mut colours = theme::SAND;
     let (cols, rows) = painter.grid_size(w, h);
     app.handle(Input::Resize { cols, rows }, now);
     for input in nib_core::parse_keys(keys)? {
         for effect in app.handle(input, now) {
-            if let Effect::SetTextSize(px) = effect {
-                painter.set_cell_height(px);
-                let (cols, rows) = painter.grid_size(w, h);
-                app.handle(Input::Resize { cols, rows }, now);
+            match effect {
+                Effect::SetTextSize(px) => {
+                    painter.set_cell_height(px);
+                    let (cols, rows) = painter.grid_size(w, h);
+                    app.handle(Input::Resize { cols, rows }, now);
+                }
+                Effect::SetFont(font) => {
+                    painter = Painter::new(FontFace::new(font), app.text_size());
+                    let (cols, rows) = painter.grid_size(w, h);
+                    app.handle(Input::Resize { cols, rows }, now);
+                }
+                Effect::SetTheme(t) => colours = theme::for_choice(t),
+                _ => {}
             }
         }
     }
     let (cols, rows) = painter.grid_size(w, h);
     let grid = app.view(cols, rows);
     let mut buf = vec![0u32; (w * h) as usize];
-    painter.paint(&grid, &theme::SAND, &mut buf, w, h);
+    painter.paint(&grid, &colours, &mut buf, w, h);
     let rgb: Vec<u8> = buf
         .iter()
         .flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8])
@@ -163,6 +195,8 @@ fn run_window(app: App, clock: Clock, pending: Vec<Effect>) -> Result<(), String
     // Sleep until something happens: no redraws or timers while idle.
     event_loop.set_control_flow(ControlFlow::Wait);
     let painter = Painter::new(FontFace::new(app.font()), app.text_size());
+    let theme = theme::for_choice(app.theme());
+    let blink = app.cursor_blink();
     let mut gui = Gui {
         app,
         clock,
@@ -170,7 +204,7 @@ fn run_window(app: App, clock: Clock, pending: Vec<Effect>) -> Result<(), String
         watcher: None,
         pending,
         painter,
-        theme: theme::SAND,
+        theme,
         window: None,
         surface: None,
         mods: ModifiersState::empty(),
@@ -181,6 +215,10 @@ fn run_window(app: App, clock: Clock, pending: Vec<Effect>) -> Result<(), String
         scroll_rest: 0.0,
         grid: (0, 0),
         error: None,
+        blink,
+        cursor_on: true,
+        blink_from: std::time::Instant::now(),
+        focused: true,
     };
     event_loop.run_app(&mut gui).map_err(|e| e.to_string())?;
     gui.error.map_or(Ok(()), Err)
@@ -212,9 +250,65 @@ struct Gui {
     /// Grid size last sent to the app.
     grid: (usize, usize),
     error: Option<String>,
+    /// The cursor blinks (a setting), is showing now, and when it last
+    /// started showing.
+    blink: bool,
+    cursor_on: bool,
+    blink_from: std::time::Instant,
+    focused: bool,
 }
 
 impl Gui {
+    /// Blinking: the cursor shows for half a second, then hides for half a
+    /// second, starting over after each key.
+    const BLINK: std::time::Duration = std::time::Duration::from_millis(530);
+
+    fn blinking(&self) -> bool {
+        self.blink && self.focused
+    }
+
+    fn restart_blink(&mut self) {
+        self.cursor_on = true;
+        self.blink_from = std::time::Instant::now();
+    }
+
+    /// When the cursor next shows or hides.
+    fn next_blink(&self) -> Option<std::time::Instant> {
+        if !self.blinking() {
+            return None;
+        }
+        let since = self.blink_from.elapsed().as_millis() / Self::BLINK.as_millis();
+        Some(self.blink_from + Self::BLINK * (since as u32 + 1))
+    }
+
+    /// Remember the window's place (not while maximised or full screen,
+    /// which keep the last normal place).
+    fn save_place(&mut self) {
+        let Some(w) = &self.window else { return };
+        let maximized = w.is_maximized();
+        let mut place = self
+            .app
+            .window_place()
+            .unwrap_or(nib_core::state::WindowPlace {
+                x: 0,
+                y: 0,
+                width: DEFAULT_WINDOW.0,
+                height: DEFAULT_WINDOW.1,
+                maximized,
+            });
+        place.maximized = maximized;
+        if !maximized && w.fullscreen().is_none() {
+            if let Ok(pos) = w.outer_position() {
+                place.x = pos.x;
+                place.y = pos.y;
+            }
+            let size = w.inner_size().to_logical::<f64>(w.scale_factor());
+            place.width = size.width;
+            place.height = size.height;
+        }
+        self.app.set_window_place(place);
+    }
+
     fn cell_height(&self, window: &Window) -> u32 {
         render::physical_cell_height(self.app.text_size(), window.scale_factor())
     }
@@ -353,6 +447,21 @@ impl Gui {
                                 .then_some(Fullscreen::Borderless(None));
                             window.set_fullscreen(fs);
                         }
+                        Effect::SetTheme(t) => {
+                            self.theme = theme::for_choice(t);
+                            window.request_redraw();
+                        }
+                        Effect::SetFont(font) => {
+                            let h = self.cell_height(&window);
+                            self.painter = Painter::new(FontFace::new(font), h);
+                            self.sync_grid();
+                            window.request_redraw();
+                        }
+                        Effect::SetCursorBlink(on) => {
+                            self.blink = on;
+                            self.restart_blink();
+                            window.request_redraw();
+                        }
                         Effect::SetTextSize(_) => {
                             let h = self.cell_height(&window);
                             self.painter.set_cell_height(h);
@@ -376,7 +485,10 @@ impl Gui {
         };
         surface.resize(w, h).map_err(|e| e.to_string())?;
         self.sync_grid();
-        let grid = self.app.view(self.grid.0, self.grid.1);
+        let mut grid = self.app.view(self.grid.0, self.grid.1);
+        if !self.cursor_on {
+            grid.cursor = None;
+        }
         let Some(surface) = &mut self.surface else {
             return Ok(());
         };
@@ -392,10 +504,27 @@ impl ApplicationHandler<UserEvent> for Gui {
         if self.window.is_some() {
             return;
         }
-        let attrs = Window::default_attributes()
+        let mut attrs = Window::default_attributes()
             .with_title(self.app.title())
             .with_inner_size(LogicalSize::new(DEFAULT_WINDOW.0, DEFAULT_WINDOW.1))
             .with_min_inner_size(LogicalSize::new(200.0, 120.0));
+        // Reopen where it was, if that place is still on a connected screen.
+        if let Some(p) = self.app.window_place() {
+            attrs = attrs
+                .with_inner_size(LogicalSize::new(p.width.max(200.0), p.height.max(120.0)))
+                .with_maximized(p.maximized);
+            let visible = event_loop.available_monitors().any(|m| {
+                let (mp, ms) = (m.position(), m.size());
+                // At least the top-left corner and some of the title bar.
+                p.x + 40 >= mp.x
+                    && p.y >= mp.y
+                    && p.x + 40 < mp.x + ms.width as i32
+                    && p.y + 20 < mp.y + ms.height as i32
+            });
+            if visible {
+                attrs = attrs.with_position(winit::dpi::PhysicalPosition::new(p.x, p.y));
+            }
+        }
         let result = (|| {
             let window = Rc::new(event_loop.create_window(attrs).map_err(|e| e.to_string())?);
             let context = softbuffer::Context::new(window.clone()).map_err(|e| e.to_string())?;
@@ -430,15 +559,36 @@ impl ApplicationHandler<UserEvent> for Gui {
 
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
         if let StartCause::ResumeTimeReached { .. } = cause {
-            self.send(Input::Tick, event_loop);
+            if self.blinking() {
+                let phase = self.blink_from.elapsed().as_millis() / Self::BLINK.as_millis();
+                let on = phase.is_multiple_of(2);
+                if on != self.cursor_on {
+                    self.cursor_on = on;
+                    if let Some(w) = &self.window {
+                        w.request_redraw();
+                    }
+                }
+            }
+            if self
+                .app
+                .next_deadline()
+                .is_some_and(|ms| std::time::Instant::now() >= self.clock.instant(ms))
+            {
+                self.send(Input::Tick, event_loop);
+            }
         }
     }
 
-    /// Sleep until the app's next deadline (autosave, recovery copy, clock),
-    /// or until an event if it has none.
+    /// Sleep until the app's next deadline (autosave, recovery copy, clock)
+    /// or the cursor's next blink, or until an event if there is neither.
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        let flow = match self.app.next_deadline() {
-            Some(ms) => ControlFlow::WaitUntil(self.clock.instant(ms)),
+        let app = self.app.next_deadline().map(|ms| self.clock.instant(ms));
+        let next = match (app, self.next_blink()) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        let flow = match next {
+            Some(t) => ControlFlow::WaitUntil(t),
             None => ControlFlow::Wait,
         };
         event_loop.set_control_flow(flow);
@@ -447,8 +597,14 @@ impl ApplicationHandler<UserEvent> for Gui {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => self.send(Input::CloseRequested, event_loop),
-            WindowEvent::Focused(focused) => self.send(Input::Focus(focused), event_loop),
+            WindowEvent::Focused(focused) => {
+                self.focused = focused;
+                self.restart_blink();
+                self.send(Input::Focus(focused), event_loop);
+            }
+            WindowEvent::Moved(_) => self.save_place(),
             WindowEvent::Resized(_) => {
+                self.save_place();
                 self.sync_grid();
                 if let Some(w) = &self.window {
                     w.request_redraw();
@@ -486,12 +642,14 @@ impl ApplicationHandler<UserEvent> for Gui {
                     if let Some(w) = &self.window {
                         w.set_cursor_visible(false);
                     }
+                    self.restart_blink();
                     self.send(input, event_loop);
                 }
             }
             WindowEvent::Ime(ime) => match ime {
                 Ime::Preedit(text, _) => self.composing = !text.is_empty(),
                 Ime::Commit(text) => {
+                    self.restart_blink();
                     self.composing = false;
                     self.send(Input::Text(text), event_loop);
                 }
@@ -536,3 +694,22 @@ impl ApplicationHandler<UserEvent> for Gui {
         }
     }
 }
+
+/// Release builds on Windows have no console of their own. When started from
+/// one (for --help, --snapshot or --measure), write to it.
+#[cfg(all(windows, not(debug_assertions)))]
+fn attach_console() {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn AttachConsole(process: u32) -> i32;
+    }
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    // SAFETY: AttachConsole has no preconditions; failure (no parent console,
+    // as when started from Explorer) is harmless.
+    unsafe {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
+#[cfg(not(all(windows, not(debug_assertions))))]
+fn attach_console() {}

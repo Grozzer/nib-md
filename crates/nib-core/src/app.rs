@@ -15,6 +15,7 @@ use crate::state::State;
 use crate::time::Now;
 
 mod files;
+mod settings;
 pub use files::{FileList, LineInput, NamePrompt, NamePurpose, Screen, load_file};
 
 /// Files larger than this open with a warning.
@@ -362,6 +363,24 @@ impl App {
         self.prompt.as_ref()
     }
 
+    /// Where the window was last time.
+    pub fn window_place(&self) -> Option<crate::state::WindowPlace> {
+        self.state.window
+    }
+
+    /// The window moved or changed size; saved with the rest of the state.
+    pub fn set_window_place(&mut self, place: crate::state::WindowPlace) {
+        self.state.window = Some(place);
+    }
+
+    pub fn theme(&self) -> config::ThemeChoice {
+        self.settings.theme
+    }
+
+    pub fn cursor_blink(&self) -> bool {
+        self.settings.cursor_blink
+    }
+
     pub fn font(&self) -> config::FontChoice {
         self.settings.font
     }
@@ -406,6 +425,7 @@ impl App {
     }
 
     fn layout(&mut self) {
+        self.doc.editor.set_typewriter(self.settings.typewriter);
         let area = text_area(self.cols, self.rows, self.column_limit());
         self.doc.editor.set_size(area.width, area.height);
     }
@@ -560,6 +580,12 @@ impl App {
             }
             (Char('=') | Char('+'), _) => self.change_text_size(1),
             (Char('-'), _) => self.change_text_size(-1),
+            (Char('l'), _) => {
+                // Ctrl+L: the next colour theme.
+                self.settings.theme = self.settings.theme.next();
+                self.notice = Some(format!("Theme: {}", self.settings.theme.name()));
+                vec![Effect::SetTheme(self.settings.theme), self.config_write()]
+            }
             _ => return None,
         };
         Some(effects)
@@ -1170,8 +1196,10 @@ fn count_words(rope: &ropey::Rope) -> usize {
     let mut n = 0;
     let mut in_word = false;
     for chunk in rope.chunks() {
-        for c in chunk.chars() {
-            if c.is_whitespace() {
+        // Bytes, not chars: much faster on big files. Multi-byte characters
+        // are never ASCII whitespace, so they count as parts of words.
+        for &b in chunk.as_bytes() {
+            if b.is_ascii_whitespace() {
                 in_word = false;
             } else if !in_word {
                 in_word = true;
@@ -1269,7 +1297,7 @@ mod tests {
             vec![
                 Effect::SetTextSize(28),
                 Effect::WriteConfig {
-                    text: "text_size = 2\ncolumn_width = \"full\"\nfont = \"Departure Mono\"\nautosave_seconds = 30\nstatus_bar = false\n"
+                    text: "text_size = 2\ncolumn_width = \"full\"\nfont = \"Departure Mono\"\nautosave_seconds = 30\nstatus_bar = false\ntheme = \"Sand\"\ncursor_blink = false\ntypewriter = false\n"
                         .into(),
                     keep_broken_copy: false
                 },
@@ -1307,7 +1335,7 @@ mod tests {
         // Changing a setting replaces the broken file, keeping a copy first.
         let effects = app.handle(Input::Key(KeyPress::ctrl(Key::Char('-'))), Now::default());
         assert!(effects.contains(&Effect::WriteConfig {
-            text: "text_size = 1\ncolumn_width = \"full\"\nfont = \"Departure Mono\"\nautosave_seconds = 30\nstatus_bar = false\n".into(),
+            text: "text_size = 1\ncolumn_width = \"full\"\nfont = \"Departure Mono\"\nautosave_seconds = 30\nstatus_bar = false\ntheme = \"Sand\"\ncursor_blink = false\ntypewriter = false\n".into(),
             keep_broken_copy: true
         }));
     }

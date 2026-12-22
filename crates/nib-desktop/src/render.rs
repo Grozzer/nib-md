@@ -18,6 +18,8 @@ use crate::theme::{Theme, mix};
 /// A bundled monospace font.
 pub struct FontFace {
     font: Font,
+    /// A real bold style; without one, bold is drawn twice, a pixel apart.
+    bold: Option<Font>,
     /// For a pixel font: the size its pixels are designed for.
     native_px: Option<f32>,
     /// The cell in dots: width, height, and baseline row counted from the top.
@@ -28,6 +30,8 @@ pub const DEPARTURE_MONO: &[u8] =
     include_bytes!("../fonts/departure-mono/DepartureMono-Regular.otf");
 pub const JETBRAINS_MONO: &[u8] =
     include_bytes!("../fonts/jetbrains-mono/JetBrainsMono-Regular.ttf");
+pub const JETBRAINS_MONO_BOLD: &[u8] =
+    include_bytes!("../fonts/jetbrains-mono/JetBrainsMono-Bold.ttf");
 
 impl FontFace {
     pub fn new(choice: FontChoice) -> Self {
@@ -35,12 +39,17 @@ impl FontFace {
             FontChoice::DepartureMono => FontFace {
                 font: Font::from_bytes(DEPARTURE_MONO, FontSettings::default())
                     .expect("bundled Departure Mono font is valid"),
+                bold: None,
                 native_px: Some(11.0),
                 dots: (7, 14, 11),
             },
             FontChoice::JetBrainsMono => FontFace {
                 font: Font::from_bytes(JETBRAINS_MONO, FontSettings::default())
                     .expect("bundled JetBrains Mono font is valid"),
+                bold: Some(
+                    Font::from_bytes(JETBRAINS_MONO_BOLD, FontSettings::default())
+                        .expect("bundled JetBrains Mono Bold font is valid"),
+                ),
                 native_px: None,
                 dots: (7, 14, 11),
             },
@@ -94,7 +103,8 @@ struct Glyph {
 pub struct Painter {
     face: FontFace,
     metrics: Metrics,
-    glyphs: HashMap<char, Option<Glyph>>,
+    /// Rasterised glyphs by character and boldness.
+    glyphs: HashMap<(char, bool), Option<Glyph>>,
 }
 
 impl Painter {
@@ -156,17 +166,21 @@ impl Painter {
         )
     }
 
-    fn glyph(&mut self, c: char) -> Option<&Glyph> {
+    fn glyph(&mut self, c: char, bold: bool) -> Option<&Glyph> {
         let face = &self.face;
         let px = self.metrics.px;
         let crisp = self.metrics.crisp;
         self.glyphs
-            .entry(c)
+            .entry((c, bold))
             .or_insert_with(|| {
-                if face.font.lookup_glyph_index(c) == 0 {
+                let font = match (&face.bold, bold) {
+                    (Some(b), true) => b,
+                    _ => &face.font,
+                };
+                if font.lookup_glyph_index(c) == 0 {
                     return None;
                 }
-                let (m, mut coverage) = face.font.rasterize(c, px);
+                let (m, mut coverage) = font.rasterize(c, px);
                 if crisp {
                     for v in &mut coverage {
                         *v = if *v >= 128 { 255 } else { 0 };
@@ -235,7 +249,11 @@ impl Painter {
         if !cell.text.is_empty() {
             // Draw every char of the grapheme at the same origin, so combining
             // marks land on their base letter. Any missing char gives a box.
-            let missing = cell.text.chars().any(|c| self.glyph(c).is_none());
+            let real_bold = cell.style.bold && self.face.bold.is_some();
+            let missing = cell
+                .text
+                .chars()
+                .any(|c| self.glyph(c, real_bold).is_none());
             if missing {
                 let inset = m.at(1);
                 let t = (m.dot.floor() as i32).max(1);
@@ -248,10 +266,14 @@ impl Painter {
                     fg,
                 );
             } else {
-                let offsets: &[i32] = if cell.style.bold { &[0, 1] } else { &[0] };
+                let offsets: &[i32] = if cell.style.bold && !real_bold {
+                    &[0, 1]
+                } else {
+                    &[0]
+                };
                 let pixel_font = m.crisp;
                 for c in cell.text.chars() {
-                    let g = self.glyph(c).expect("checked above");
+                    let g = self.glyph(c, real_bold).expect("checked above");
                     for &dx in offsets {
                         let pen = Pen {
                             x: x + dx,

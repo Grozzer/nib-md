@@ -115,6 +115,12 @@ pub enum Effect {
     WatchFile(Option<std::path::PathBuf>),
     /// Put this text on the clipboard.
     SetClipboard(String),
+    /// Use this colour theme.
+    SetTheme(crate::config::ThemeChoice),
+    /// Use this font.
+    SetFont(crate::config::FontChoice),
+    /// Blink the cursor, or not.
+    SetCursorBlink(bool),
     /// Read the clipboard and send it back as [`Input::Paste`].
     ReadClipboard,
     /// Read this file off the UI thread and send it back as [`Input::Loaded`].

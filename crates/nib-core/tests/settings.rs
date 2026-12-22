@@ -1,0 +1,165 @@
+//! Milestone 6: the Settings screen, themes and typewriter scrolling.
+
+use nib_core::app::Screen;
+use nib_core::config::{FontChoice, ThemeChoice};
+use nib_core::disk::ReadOnlyDisk;
+use nib_core::document::Document;
+use nib_core::time::Now;
+use nib_core::{App, Effect, Input, parse_keys};
+
+const COLS: usize = 60;
+const ROWS: usize = 16;
+
+fn app(text: &str) -> App {
+    let mut app = App::new(Box::new(ReadOnlyDisk), None);
+    app.set_document(Document::from_bytes(None, text.as_bytes().to_vec(), None));
+    app.handle(
+        Input::Resize {
+            cols: COLS,
+            rows: ROWS,
+        },
+        Now::at(0),
+    );
+    app
+}
+
+fn keys(app: &mut App, k: &str) -> Vec<Effect> {
+    let mut out = Vec::new();
+    for i in parse_keys(k).unwrap() {
+        out.extend(app.handle(i, Now::at(0)));
+    }
+    out
+}
+
+fn screen(app: &App) -> String {
+    app.view(COLS, ROWS).to_text()
+}
+
+fn config_text(effects: &[Effect]) -> Option<String> {
+    effects.iter().rev().find_map(|e| match e {
+        Effect::WriteConfig { text, .. } => Some(text.clone()),
+        _ => None,
+    })
+}
+
+fn open_settings(a: &mut App) {
+    keys(a, "<Esc>settings<Enter>");
+    assert!(matches!(a.screens().last(), Some(Screen::Settings { .. })));
+}
+
+#[test]
+fn settings_lists_every_setting_with_its_value() {
+    let mut a = app("text");
+    open_settings(&mut a);
+    let s = screen(&a);
+    for label in [
+        "Font",
+        "Text size",
+        "Theme",
+        "Column width",
+        "Cursor blink",
+        "Status bar on start",
+        "Typewriter scrolling",
+        "Save to the file after",
+        "Writing folder",
+    ] {
+        assert!(s.contains(label), "{label} missing:\n{s}");
+    }
+    assert!(
+        s.contains("< Departure Mono >"),
+        "the selected value has arrows"
+    );
+    assert!(s.contains("Sand") && s.contains("30 seconds") && s.contains("Full width"));
+}
+
+#[test]
+fn left_and_right_change_and_save_at_once() {
+    let mut a = app("text");
+    open_settings(&mut a);
+    let e = keys(&mut a, "<Right>");
+    assert!(e.contains(&Effect::SetFont(FontChoice::JetBrainsMono)));
+    assert!(
+        config_text(&e)
+            .unwrap()
+            .contains("font = \"JetBrains Mono\"")
+    );
+    let e = keys(&mut a, "<Down><Right>");
+    assert!(e.contains(&Effect::SetTextSize(28)));
+    let e = keys(&mut a, "<Down><Left>");
+    assert!(
+        e.contains(&Effect::SetTheme(ThemeChoice::Night)),
+        "Left wraps round"
+    );
+    let e = keys(&mut a, "<Down><Right>");
+    assert!(config_text(&e).unwrap().contains("column_width = 50"));
+    let e = keys(&mut a, "<Down><Right>");
+    assert!(e.contains(&Effect::SetCursorBlink(true)));
+    let e = keys(&mut a, "<Down><Down><Down><Right>");
+    assert!(config_text(&e).unwrap().contains("autosave_seconds = 60"));
+    let e = keys(&mut a, "<Down><Enter>");
+    assert!(
+        e.contains(&Effect::PickFolder),
+        "the writing folder opens the picker"
+    );
+    keys(&mut a, "<Esc>");
+    assert!(!matches!(a.screens().last(), Some(Screen::Settings { .. })));
+}
+
+#[test]
+fn column_width_applies_immediately() {
+    let mut a = app(&"word ".repeat(40));
+    open_settings(&mut a);
+    keys(&mut a, "<Down><Down><Down><Right><Esc>");
+    let first = screen(&a).lines().nth(1).unwrap().to_string();
+    assert!(first.trim().len() <= 50, "{first}");
+    assert!(first.starts_with("     "), "centred");
+}
+
+#[test]
+fn ctrl_l_cycles_themes_and_remembers() {
+    let mut a = app("text");
+    let e = keys(&mut a, "<C-l>");
+    assert!(e.contains(&Effect::SetTheme(ThemeChoice::Paper)));
+    assert!(config_text(&e).unwrap().contains("theme = \"Paper\""));
+    assert!(screen(&a).contains("Theme: Paper"));
+    keys(&mut a, "<C-l><C-l>");
+    assert_eq!(a.theme(), ThemeChoice::Night);
+    keys(&mut a, "<C-l>");
+    assert_eq!(a.theme(), ThemeChoice::Sand);
+}
+
+#[test]
+fn themes_and_other_settings_load_from_config() {
+    let mut a = app("text");
+    a.load_config(Some(
+        "theme = \"Moss\"\ncursor_blink = true\ntypewriter = true\n",
+    ));
+    assert_eq!(a.theme(), ThemeChoice::Moss);
+    assert!(a.cursor_blink());
+}
+
+#[test]
+fn typewriter_scrolling_keeps_the_cursor_in_the_middle() {
+    let text: String = (0..60).map(|i| format!("line {i}\n")).collect();
+    let mut a = app(&text);
+    a.load_config(Some("typewriter = true"));
+    keys(&mut a, &"<Down>".repeat(30));
+    let g = a.view(COLS, ROWS);
+    let (_, row) = g.cursor.unwrap();
+    // 14 text rows from row 1: the middle is around row 8.
+    assert!((7..=9).contains(&row), "cursor on row {row}");
+    keys(&mut a, "<Down><Down>");
+    assert_eq!(
+        a.view(COLS, ROWS).cursor.unwrap().1,
+        row,
+        "the text moves, not the cursor"
+    );
+}
+
+#[test]
+fn status_bar_on_start_shows_it_now_too() {
+    let mut a = app("one two");
+    open_settings(&mut a);
+    keys(&mut a, "<Down><Down><Down><Down><Down><Right><Esc>");
+    assert!(screen(&a).contains("2 words"));
+}

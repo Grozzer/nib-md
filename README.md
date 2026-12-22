@@ -2,7 +2,7 @@
 
 A small, keyboard-only writing app for Markdown files. It runs on Windows, Linux (including 64-bit Raspberry Pi OS) and macOS.
 
-**Status: milestone 5 of 6.** Choose a writing folder, browse its folders and files, create, rename and delete them, and write Markdown with styling, list help, selection, copy and paste, undo, find and the mouse. Your work is saved safely (see below). The Settings screen and themes come next.
+**Status: version 1 (milestones 1 to 6).** Choose a writing folder, browse and manage its folders and files, and write Markdown with styling, list help, selection, copy and paste, undo, find and the mouse, in four colour themes and two fonts. Your work is saved safely (see below). Tabs are planned next (milestone 7).
 
 ## Build and run
 
@@ -12,11 +12,21 @@ Install Rust (1.92 or later) from <https://rustup.rs>, then:
 cargo run --release -- path/to/file.md
 ```
 
+The program is `target/release/nib` (`nib.exe` on Windows): one file with the fonts built in, which you can copy anywhere. On Windows it opens no console window and needs no extra runtime.
+
 `nib` with no arguments reopens the last file where you left off (or, the first time, asks for your writing folder). `nib <folder>` browses a folder and `nib <file>` opens a file; your writing folder is remembered and Ctrl+O always browses it; a folder outside it given on the command line is browsed for that run only, and a file that does not exist yet is created when you first save.
 
-On Linux (including Raspberry Pi OS) you also need the windowing and folder-picker development packages: `sudo apt install libxkbcommon-dev libwayland-dev libgtk-3-dev`.
+**Linux and Raspberry Pi OS (64-bit):** install the build packages first, then build as above on the Pi itself:
 
-## Keys so far
+```
+sudo apt install build-essential pkg-config libxkbcommon-dev libwayland-dev libgtk-3-dev
+```
+
+**macOS:** build as above (Xcode's command line tools are needed: `xcode-select --install`).
+
+Nib has been built and run on Windows 11. Its code compiles for 64-bit ARM Linux (the Raspberry Pi) and Apple Silicon macOS, but it has not yet been built and run on either: please report anything that goes wrong.
+
+## Keys
 
 | Key | Action |
 |---|---|
@@ -34,6 +44,7 @@ On Linux (including Raspberry Pi OS) you also need the windowing and folder-pick
 | Ctrl+S | Save now |
 | Ctrl+Shift+Space | Status bar, then file path (click it to copy), then nothing |
 | Ctrl+= / Ctrl+- | Larger / smaller text |
+| Ctrl+L | Next colour theme (Sand, Paper, Moss, Night) |
 | F11 | Full screen |
 | Ctrl+Q | Save and quit |
 
@@ -76,21 +87,56 @@ In any list: Up, Down, Home, End, Page Up and Page Down move; Enter opens; typin
 
 ## Settings
 
-Settings live in `config.toml`, which is created the first time you change one:
+Open **Settings** from the menu (Esc). Up and Down choose a setting, Left and Right change it, and every change applies and is saved straight away:
+
+| Setting | Choices | Default |
+|---|---|---|
+| Font | Departure Mono (pixel font) or JetBrains Mono (smooth) | Departure Mono |
+| Text size | 1x, 1.5x, 2x, 2.5x, 3x, 4x (also Ctrl+= and Ctrl+-) | 1.5x |
+| Theme | Sand, Paper, Moss, Night (also Ctrl+L) | Sand |
+| Column width | Full width, or 50, 60, 64, 72, 80 or 100 characters | Full width |
+| Cursor blink | On or off | Off |
+| Status bar on start | On or off | Off |
+| Typewriter scrolling | On keeps the line you are writing in the middle of the window | Off |
+| Save to the file after | 10 seconds, 30 seconds, 1, 2 or 5 minutes | 30 seconds |
+| Writing folder | Opens the folder picker | |
+
+Departure Mono is pixel-perfect when the size is a whole multiple of its grid on screen (1x, 2x, 3x and 4x at 100% display scaling) and drawn smoothly at the sizes in between.
+
+Settings are kept in `config.toml`, which you can also edit by hand:
 
 - Windows: `%APPDATA%\Nib\config\config.toml`
 - macOS: `~/Library/Application Support/Nib/config.toml`
 - Linux and Raspberry Pi: `~/.config/nib/config.toml`
 
-| Setting | Values | Default |
-|---|---|---|
-| `text_size` | `1`, `1.5`, `2`, `2.5`, `3` or `4`: multiples of Departure Mono's 7 x 14 pixel grid | `1.5` |
-| `column_width` | `"full"`, or the widest the text column may be in characters (20 or more), such as `64` | `"full"` |
-| `font` | `"Departure Mono"` (pixel font) or `"JetBrains Mono"` (smooth). Takes effect when Nib next starts. | `"Departure Mono"` |
-| `autosave_seconds` | How long unsaved changes wait before being saved to the file, 5 to 3600 | `30` |
-| `status_bar` | `true` to show the status bar when Nib starts | `false` |
+```toml
+text_size = 1.5              # 1, 1.5, 2, 2.5, 3 or 4
+column_width = "full"        # or a number of characters from 20 up
+font = "Departure Mono"      # or "JetBrains Mono"
+autosave_seconds = 30        # 5 to 3600
+status_bar = false
+theme = "Sand"               # "Paper", "Moss" or "Night"
+cursor_blink = false
+typewriter = false
+```
 
-Ctrl+= and Ctrl+- step through the text sizes and remember your choice. Departure Mono is pixel-perfect when the size is a whole multiple of its grid on screen (1x, 2x, 3x and 4x at 100% display scaling) and drawn smoothly at the sizes in between. If the file cannot be read, Nib uses defaults and says so; it keeps a copy (`config.broken.toml`) before replacing it.
+If the file cannot be read, Nib uses defaults and says so; it keeps a copy (`config.broken.toml`) before replacing it. Unknown keys are kept.
+
+Nib also remembers, in `state.toml` next to the recovery copies, your writing folder, the last file, where the cursor was in each file, and the window's size and place (it reopens on a screen that is still connected).
+
+## Speed and size
+
+Measured on Windows 11 with the release build (`cargo build --release`):
+
+| Measure | Target | Result |
+|---|---|---|
+| Program size, fonts included | under 10 MB | 2.2 MB, one file |
+| Start to usable window | under 300 ms | 150 to 210 ms (about 470 ms the first time after building, while Windows scans the new file) |
+| Memory with a 100 KB file open | under 60 MB | 23 MB |
+| Key press to drawn frame, 1 MB file | under 16 ms | typing 0.4 ms on average; the slowest step, jumping to the end of the file for the first time, 12.7 ms |
+| CPU while idle | 0% | 0 ms of CPU in 10 seconds (Nib draws only when something changes; a blinking cursor wakes it twice a second) |
+
+`nib --measure FILE` repeats the key press timings on any file without opening a window.
 
 ## Snapshots
 

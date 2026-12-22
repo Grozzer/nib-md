@@ -10,11 +10,25 @@ use toml::{Table, Value};
 /// Files whose cursor position is remembered.
 const MAX_CURSORS: usize = 200;
 
+/// The window's place: position in physical pixels, size in logical pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WindowPlace {
+    pub x: i32,
+    pub y: i32,
+    pub width: f64,
+    pub height: f64,
+    pub maximized: bool,
+}
+
+impl Eq for WindowPlace {}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct State {
     /// The writing folder.
     pub library: Option<PathBuf>,
     pub last_file: Option<PathBuf>,
+    /// Where the window was, to reopen it there.
+    pub window: Option<WindowPlace>,
     /// Cursor char index per file, most recent first.
     pub cursors: Vec<(PathBuf, usize)>,
 }
@@ -30,6 +44,24 @@ impl State {
             last_file: t.get("last_file").and_then(path),
             ..State::default()
         };
+        if let Some(Value::Table(w)) = t.get("window") {
+            let int = |k: &str| w.get(k).and_then(Value::as_integer);
+            let num = |k: &str| {
+                w.get(k)
+                    .and_then(|v| v.as_float().or(v.as_integer().map(|i| i as f64)))
+            };
+            if let (Some(x), Some(y), Some(width), Some(height)) =
+                (int("x"), int("y"), num("width"), num("height"))
+            {
+                s.window = Some(WindowPlace {
+                    x: x as i32,
+                    y: y as i32,
+                    width,
+                    height,
+                    maximized: w.get("maximized").and_then(Value::as_bool).unwrap_or(false),
+                });
+            }
+        }
         if let Some(Value::Array(a)) = t.get("cursor") {
             for entry in a {
                 if let (Some(p), Some(pos)) = (
@@ -51,6 +83,15 @@ impl State {
         }
         if let Some(f) = &self.last_file {
             t.insert("last_file".into(), s(f));
+        }
+        if let Some(w) = &self.window {
+            let mut wt = Table::new();
+            wt.insert("x".into(), Value::Integer(w.x as i64));
+            wt.insert("y".into(), Value::Integer(w.y as i64));
+            wt.insert("width".into(), Value::Float(w.width));
+            wt.insert("height".into(), Value::Float(w.height));
+            wt.insert("maximized".into(), Value::Boolean(w.maximized));
+            t.insert("window".into(), Value::Table(wt));
         }
         let cursors = self
             .cursors
@@ -110,6 +151,13 @@ mod tests {
             ..State::default()
         };
         s.remember_cursor(Path::new("a.md"), 42);
+        s.window = Some(WindowPlace {
+            x: -1200,
+            y: 40,
+            width: 800.0,
+            height: 480.0,
+            maximized: false,
+        });
         assert_eq!(State::parse(&s.to_text()), s);
     }
 

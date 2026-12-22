@@ -17,7 +17,6 @@ pub const SAND: Theme = Theme {
     selection: 0xA9966F,
 };
 
-#[allow(dead_code)]
 pub const PAPER: Theme = Theme {
     name: "Paper",
     background: 0xF4F1EA,
@@ -26,7 +25,6 @@ pub const PAPER: Theme = Theme {
     selection: 0xCFC6B4,
 };
 
-#[allow(dead_code)]
 pub const MOSS: Theme = Theme {
     name: "Moss",
     background: 0xB9C4A0,
@@ -35,7 +33,6 @@ pub const MOSS: Theme = Theme {
     selection: 0x93A273,
 };
 
-#[allow(dead_code)]
 pub const NIGHT: Theme = Theme {
     name: "Night",
     background: 0x16181A,
@@ -44,9 +41,20 @@ pub const NIGHT: Theme = Theme {
     selection: 0x3B4046,
 };
 
-// The other themes and the theme list are switched to in milestone 6.
-#[allow(dead_code)]
+/// Every theme, for the contrast test.
+#[cfg(test)]
 pub const THEMES: [Theme; 4] = [SAND, PAPER, MOSS, NIGHT];
+
+/// The colours for a theme chosen in the core.
+pub fn for_choice(choice: nib_core::config::ThemeChoice) -> Theme {
+    use nib_core::config::ThemeChoice::*;
+    match choice {
+        Sand => SAND,
+        Paper => PAPER,
+        Moss => MOSS,
+        Night => NIGHT,
+    }
+}
 
 impl Theme {
     /// Background for inline code and fenced blocks: halfway to the selection colour.

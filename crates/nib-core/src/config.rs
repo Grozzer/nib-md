@@ -39,6 +39,47 @@ pub enum FontChoice {
     JetBrainsMono,
 }
 
+/// The colour themes. The desktop crate holds the colours; the core only
+/// keeps the choice.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ThemeChoice {
+    #[default]
+    Sand,
+    Paper,
+    Moss,
+    Night,
+}
+
+impl ThemeChoice {
+    pub const ALL: [ThemeChoice; 4] = [
+        ThemeChoice::Sand,
+        ThemeChoice::Paper,
+        ThemeChoice::Moss,
+        ThemeChoice::Night,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            ThemeChoice::Sand => "Sand",
+            ThemeChoice::Paper => "Paper",
+            ThemeChoice::Moss => "Moss",
+            ThemeChoice::Night => "Night",
+        }
+    }
+
+    pub fn from_name(s: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|t| t.name().eq_ignore_ascii_case(s.trim()))
+    }
+
+    /// The next theme, for Ctrl+L.
+    pub fn next(self) -> Self {
+        let i = Self::ALL.iter().position(|t| *t == self).unwrap_or(0);
+        Self::ALL[(i + 1) % Self::ALL.len()]
+    }
+}
+
 impl FontChoice {
     pub const ALL: [FontChoice; 2] = [FontChoice::DepartureMono, FontChoice::JetBrainsMono];
 
@@ -73,6 +114,11 @@ pub struct Settings {
     pub autosave_seconds: u64,
     /// Show the status bar when the app starts.
     pub status_bar: bool,
+    pub theme: ThemeChoice,
+    /// The cursor blinks (it does not by default).
+    pub cursor_blink: bool,
+    /// Keep the cursor's line in the middle of the window.
+    pub typewriter: bool,
 }
 
 impl Default for Settings {
@@ -83,6 +129,9 @@ impl Default for Settings {
             font: FontChoice::default(),
             autosave_seconds: DEFAULT_AUTOSAVE_SECONDS,
             status_bar: false,
+            theme: ThemeChoice::default(),
+            cursor_blink: false,
+            typewriter: false,
         }
     }
 }
@@ -155,6 +204,25 @@ pub fn load(text: Option<&str>) -> (Settings, ConfigFile, Option<String>) {
             )),
         }
     }
+    if let Some(v) = table.get("theme") {
+        match v.as_str().and_then(ThemeChoice::from_name) {
+            Some(t) => settings.theme = t,
+            None => {
+                problems.push("theme should be \"Sand\", \"Paper\", \"Moss\" or \"Night\"".into())
+            }
+        }
+    }
+    for (key, slot) in [
+        ("cursor_blink", &mut settings.cursor_blink),
+        ("typewriter", &mut settings.typewriter),
+    ] {
+        if let Some(v) = table.get(key) {
+            match v.as_bool() {
+                Some(b) => *slot = b,
+                None => problems.push(format!("{key} should be true or false")),
+            }
+        }
+    }
     if let Some(v) = table.get("status_bar") {
         match v.as_bool() {
             Some(b) => settings.status_bar = b,
@@ -214,6 +282,9 @@ impl ConfigFile {
             Value::Integer(settings.autosave_seconds as i64),
         );
         table.insert("status_bar".into(), Value::Boolean(settings.status_bar));
+        table.insert("theme".into(), Value::String(settings.theme.name().into()));
+        table.insert("cursor_blink".into(), Value::Boolean(settings.cursor_blink));
+        table.insert("typewriter".into(), Value::Boolean(settings.typewriter));
         self.broken = false;
         toml::to_string(table).unwrap_or_default()
     }

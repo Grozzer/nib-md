@@ -58,6 +58,8 @@ pub struct Editor {
     /// Goes up with every change to the text.
     version: u64,
     history: History,
+    /// Keep the cursor's row in the middle of the screen.
+    typewriter: bool,
     /// Time of the current input, for grouping undo steps.
     now_ms: u64,
     /// Fence and front matter state at the start of each line, worked out as
@@ -80,6 +82,7 @@ impl Editor {
             version: 0,
             history: History::default(),
             now_ms: 0,
+            typewriter: false,
             blocks: RefCell::new(vec![Block::Normal]),
         }
     }
@@ -153,6 +156,14 @@ impl Editor {
         self.width = width.max(1);
         self.height = height;
         self.ensure_visible();
+    }
+
+    /// Typewriter scrolling: keep the cursor's row in the middle.
+    pub fn set_typewriter(&mut self, on: bool) {
+        if self.typewriter != on {
+            self.typewriter = on;
+            self.ensure_visible();
+        }
     }
 
     pub fn top(&self) -> VRow {
@@ -760,11 +771,21 @@ impl Editor {
     /// extending it as far as needed.
     pub fn block_at(&self, line: usize) -> Block {
         let mut blocks = self.blocks.borrow_mut();
-        while blocks.len() <= line {
-            let i = blocks.len() - 1;
-            let prev = blocks[i];
-            let content = text::line_content(&self.rope, i);
-            blocks.push(markdown::next_block(prev, &content, i == 0));
+        if blocks.len() > line {
+            return blocks[line];
+        }
+        // Walk the lines in one pass from the last known state.
+        let from = blocks.len() - 1;
+        let mut prev = blocks[from];
+        for (i, slice) in (from..line).zip(self.rope.lines_at(from)) {
+            // Only lines starting (after up to three spaces) with ` ~ - or .
+            // can open or close a block; skip copying all the others.
+            let first = slice.chars().take(4).find(|c| *c != ' ');
+            if i == 0 || matches!(first, Some('`' | '~' | '-' | '.')) {
+                let content = text::line_content(&self.rope, i);
+                prev = markdown::next_block(prev, &content, i == 0);
+            }
+            blocks.push(prev);
         }
         blocks[line]
     }
@@ -861,6 +882,12 @@ impl Editor {
             return;
         }
         let (cur, _, _) = self.place();
+        if self.typewriter {
+            // The cursor's row stays in the middle (the text starts at the
+            // top, so near the start it sits higher).
+            self.top = self.step_n(cur, -((self.height / 2) as isize));
+            return;
+        }
         let ctx = if self.height >= 3 { 1 } else { 0 };
         let upper = self.step_n(cur, -(ctx as isize));
         if upper < self.top {
