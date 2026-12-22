@@ -80,7 +80,7 @@ In any list: Up, Down, Home, End, Page Up and Page Down move; Enter opens; typin
 
 ## Tabs
 
-Several files can be open at once, one per tab, each with its own cursor, undo history and recovery copy. Tabs stay out of sight unless you ask: switching shows the tab's number and name on the bottom line for a moment (`2/3  chapter-02`), the status bar starts with the tab number, and Ctrl+Shift+Space can show a line listing them, the current one highlighted: `| 1 | 2 - chapter-02 | 3 - notes | 4 | 5 |`. Names that do not fit become numbers.
+Several files can be open at once, one per tab, each with its own cursor, undo history and recovery copy. Tabs stay out of sight unless you ask: switching shows the tab's number and name on the bottom line for a moment (`2/3  chapter-02`, unless the tabs line is showing), the status bar starts with the tab number, and Ctrl+Shift+Space can show a line listing them, the current one highlighted: `| 1 | 2 - chapter-02 | 3 - notes | 4 | 5 |`. Names that do not fit become numbers.
 
 | Key | Action |
 |---|---|
@@ -90,7 +90,8 @@ Several files can be open at once, one per tab, each with its own cursor, undo h
 | Ctrl+1 to Ctrl+8 | Go to tab 1 to 8 |
 | Ctrl+9 | Go to the last tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
-| Ctrl+Shift+> / Ctrl+Shift+< | Next / previous tab too (Windows Terminal keeps Ctrl+Tab) |
+| Ctrl+Page Down / Ctrl+Page Up | Next / previous tab too (Windows Terminal keeps Ctrl+Tab) |
+| Ctrl+Shift+> / Ctrl+Shift+< | Next / previous tab too |
 | Ctrl+W | Close the tab, saving first (asks if it cannot be saved) |
 
 Opening a file that is already open goes to its tab. "Open tabs" in the menu (Ctrl+T) lists them. Leaving a tab saves it; a tab in the background still retries a save that failed, and when you come back to it Nib checks whether the file changed elsewhere, as it does for the open file. Closing the last tab opens Files. The same tabs reopen next time, and each is read only when you first go to it, so starting does not download every file from OneDrive.

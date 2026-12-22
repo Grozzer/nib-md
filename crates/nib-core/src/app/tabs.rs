@@ -76,8 +76,9 @@ impl App {
     }
 
     /// `2/3  chapter-02`, shown for a moment after switching.
+    /// Not while the tabs line is showing, which already says so.
     fn announce_tab(&mut self) {
-        if self.tabs.len() > 1 {
+        if self.tabs.len() > 1 && self.bottom_line != super::BottomLine::Tabs {
             self.notice = Some(format!(
                 "{}/{}  {}",
                 self.current + 1,

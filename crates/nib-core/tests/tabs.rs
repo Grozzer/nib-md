@@ -469,3 +469,22 @@ fn ctrl_shift_angle_brackets_also_switch_tabs() {
     press(&mut app, '>');
     assert_eq!(name(&app), "a", "round the end");
 }
+
+#[test]
+fn ctrl_page_up_and_down_switch_tabs() {
+    let t = TempDir::new();
+    let mut app = t.with_tabs(&["b", "c"]);
+    keys(&mut app, "<C-PgUp>");
+    assert_eq!(name(&app), "b");
+    keys(&mut app, "<C-PgDn><C-PgDn>");
+    assert_eq!(name(&app), "a", "round the end");
+}
+
+#[test]
+fn the_tab_bar_stays_when_switching() {
+    let t = TempDir::new();
+    let mut app = t.with_tabs(&["b"]);
+    keys(&mut app, "<C-S-Space><C-S-Space><C-1>");
+    let bottom = screen(&app).lines().last().unwrap().trim().to_string();
+    assert_eq!(bottom, "| 1 - a | 2 - b |", "not 1/2  a");
+}

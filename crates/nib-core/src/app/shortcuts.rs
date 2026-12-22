@@ -107,9 +107,10 @@ impl App {
                 "Previous tab",
             ),
             K(
-                s("Ctrl+Shift+< / Ctrl+Shift+>"),
+                s("Ctrl+Page Up / Down"),
                 "Previous / next tab, where Ctrl+Tab is taken",
             ),
+            K(s("Ctrl+Shift+< / Ctrl+Shift+>"), "Previous / next tab too"),
             K(s("Ctrl+W"), "Close the tab (saving first)"),
             Heading("Screen"),
             K(
@@ -143,10 +144,7 @@ impl App {
                 ),
                 K("Alt+Enter".into(), "Ctrl+Enter"),
                 K("Alt+1 to Alt+9".into(), "Ctrl+1 to Ctrl+9"),
-                K(
-                    "Alt+. / Alt+,".into(),
-                    "Next / previous tab (also Ctrl+Page Down / Up)",
-                ),
+                K("Alt+. / Alt+,".into(), "Next / previous tab"),
             ]);
         }
         entries
