@@ -17,6 +17,8 @@ pub const MIN_COLUMN_WIDTH: usize = 20;
 pub const DEFAULT_AUTOSAVE_SECONDS: u64 = 30;
 pub const MIN_AUTOSAVE_SECONDS: i64 = 5;
 pub const MAX_AUTOSAVE_SECONDS: i64 = 3600;
+/// Least window opacity `opacity` accepts, in percent.
+pub const MIN_OPACITY: u8 = 50;
 
 /// Cell height in logical pixels for a text size index.
 pub fn cell_height(index: usize) -> u32 {
@@ -87,15 +89,18 @@ pub enum ThemeChoice {
     Night,
     /// Green on black, like an old CRT terminal.
     Phosphor,
+    /// Phosphor with scanlines and a glow.
+    Crt,
 }
 
 impl ThemeChoice {
-    pub const ALL: [ThemeChoice; 5] = [
+    pub const ALL: [ThemeChoice; 6] = [
         ThemeChoice::Sand,
         ThemeChoice::Paper,
         ThemeChoice::Moss,
         ThemeChoice::Night,
         ThemeChoice::Phosphor,
+        ThemeChoice::Crt,
     ];
 
     pub fn name(self) -> &'static str {
@@ -105,6 +110,7 @@ impl ThemeChoice {
             ThemeChoice::Moss => "Moss",
             ThemeChoice::Night => "Night",
             ThemeChoice::Phosphor => "Phosphor",
+            ThemeChoice::Crt => "CRT",
         }
     }
 
@@ -161,6 +167,8 @@ pub struct Settings {
     pub cursor_blink: bool,
     /// Keep the cursor's line in the middle of the window.
     pub typewriter: bool,
+    /// Window opacity in percent, [`MIN_OPACITY`] to 100.
+    pub opacity: u8,
 }
 
 impl Default for Settings {
@@ -175,6 +183,7 @@ impl Default for Settings {
             italic: ItalicStyle::default(),
             cursor_blink: false,
             typewriter: false,
+            opacity: 100,
         }
     }
 }
@@ -257,8 +266,17 @@ pub fn load(text: Option<&str>) -> (Settings, ConfigFile, Option<String>) {
         match v.as_str().and_then(ThemeChoice::from_name) {
             Some(t) => settings.theme = t,
             None => problems.push(
-                "theme should be \"Sand\", \"Paper\", \"Moss\", \"Night\" or \"Phosphor\"".into(),
+                "theme should be \"Sand\", \"Paper\", \"Moss\", \"Night\", \"Phosphor\" or \"CRT\""
+                    .into(),
             ),
+        }
+    }
+    if let Some(v) = table.get("opacity") {
+        match v.as_integer() {
+            Some(n) if (MIN_OPACITY as i64..=100).contains(&n) => settings.opacity = n as u8,
+            _ => problems.push(format!(
+                "opacity should be a whole number from {MIN_OPACITY} to 100"
+            )),
         }
     }
     for (key, slot) in [
@@ -335,6 +353,7 @@ impl ConfigFile {
         table.insert("italic".into(), Value::String(settings.italic.key().into()));
         table.insert("cursor_blink".into(), Value::Boolean(settings.cursor_blink));
         table.insert("typewriter".into(), Value::Boolean(settings.typewriter));
+        table.insert("opacity".into(), Value::Integer(settings.opacity as i64));
         self.broken = false;
         toml::to_string(table).unwrap_or_default()
     }
@@ -414,6 +433,15 @@ mod tests {
         let out = f.write(&s);
         assert!(out.contains("text_size = 2\n"));
         assert!(out.contains("column_width = \"full\"\n"));
+    }
+
+    #[test]
+    fn reads_opacity_and_crt() {
+        assert_eq!(load(Some("opacity = 85")).0.opacity, 85);
+        let (s, _, msg) = load(Some("opacity = 10"));
+        assert_eq!(s.opacity, 100);
+        assert!(msg.unwrap().contains("opacity"));
+        assert_eq!(load(Some("theme = \"crt\"")).0.theme, ThemeChoice::Crt);
     }
 
     #[test]

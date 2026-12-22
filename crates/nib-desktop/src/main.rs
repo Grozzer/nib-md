@@ -5,6 +5,7 @@ mod clock;
 mod config;
 mod keys;
 mod measure;
+mod opacity;
 mod render;
 mod theme;
 
@@ -449,6 +450,7 @@ impl Gui {
                                 .is_none()
                                 .then_some(Fullscreen::Borderless(None));
                             window.set_fullscreen(fs);
+                            opacity::after_resize(&window, self.app.opacity());
                         }
                         Effect::SetTheme(t) => {
                             self.theme = theme::for_choice(t);
@@ -465,6 +467,7 @@ impl Gui {
                             self.painter.set_italic(style);
                             window.request_redraw();
                         }
+                        Effect::SetOpacity(percent) => opacity::set(&window, percent),
                         Effect::SetCursorBlink(on) => {
                             self.blink = on;
                             self.restart_blink();
@@ -542,6 +545,9 @@ impl ApplicationHandler<UserEvent> for Gui {
         match result {
             Ok((window, surface)) => {
                 window.set_ime_allowed(true);
+                if self.app.opacity() < 100 {
+                    opacity::set(&window, self.app.opacity());
+                }
                 let h = self.cell_height(&window);
                 self.painter.set_cell_height(h);
                 self.window = Some(window.clone());
@@ -615,6 +621,7 @@ impl ApplicationHandler<UserEvent> for Gui {
                 self.save_place();
                 self.sync_grid();
                 if let Some(w) = &self.window {
+                    opacity::after_resize(w, self.app.opacity());
                     w.request_redraw();
                 }
             }

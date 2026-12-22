@@ -60,6 +60,7 @@ Latest stable releases as of 21 December 2026. These were compiled together on L
 | Folder watching | `notify` 9 | Needs Rust 1.91+ |
 | Recycle Bin | `trash` 5.4 | |
 | Folder picker | `rfd` 0.18 | Needs Rust 1.92+ |
+| Window opacity | `objc2` 0.6 (macOS), `x11rb` 0.13 (Linux X11) | Windows calls user32 directly; both crates already come in through winit and arboard |
 | Config | `serde`, `toml` 1, `directories` 6 | |
 | Arguments, snapshots | `lexopt` 0.3, `png` 0.18 | |
 
@@ -134,7 +135,7 @@ Opens at the open file's folder (or the writing folder), with the folder's path 
 
 ### Settings
 
-Font, text size, theme, italic shown as (underlined or slanted), column width, cursor blink, status bar on start, typewriter scrolling, autosave interval, writing folder. Left and Right change a value, and changes apply immediately.
+Font, text size, theme, window opacity, italic shown as (underlined or slanted), column width, cursor blink, status bar on start, typewriter scrolling, autosave interval, writing folder. Left and Right change a value, and changes apply immediately.
 
 ### Rules for every list
 
@@ -237,8 +238,13 @@ Ignore change notifications caused by the app's own saves by comparing content, 
 | Moss | `#B9C4A0` | `#232B1C` | `#465238` | `#93A273` |
 | Night | `#16181A` | `#D8D2C4` | `#8F8A7E` | `#3B4046` |
 | Phosphor | `#0A0F0A` | `#33FF66` | `#1E9E46` | `#1F4A2A` |
+| CRT | as Phosphor | | | |
 
 These pairs all meet 4.5:1 contrast for text and dim text on the background, and for text on the selection. Selected text always uses the Text colour.
+
+CRT is Phosphor drawn like an old screen: every few rows of pixels are darker (scanlines, one dot apart), and the text has a soft glow. Both are still, not animated. The glow is worked out at a quarter of the size and spread back smoothly, so it adds about 5 ms a frame at 1920 x 1080.
+
+**Window opacity** (`opacity`, 50 to 100 percent; Settings offers 100 down to 70) fades the whole window, text included, through each system's own call: softbuffer cannot draw see-through pixels. It works on Windows, macOS and Linux under X11 with a compositor. Wayland has no standard way to do it, so there the setting does nothing.
 
 **Fonts:** monospace only. Bundle Departure Mono (a pixel font, the default) and JetBrains Mono, chosen with the `font` setting. Get them from their official repositories, confirm the licence allows bundling and include the licence files. When the cell height in physical pixels (after display scaling) is a whole multiple of 14, draw Departure Mono's pixels as crisp blocks with no smoothing. At other sizes, draw it smoothly (anti-aliased) at the matching size: it still looks low-resolution but reads well. Drawing in-between sizes as uneven blocks was tried and looked worse. JetBrains Mono is always drawn smoothly. Where a font has no bold, draw the glyph twice, one pixel apart. Characters missing from the font show as a box but are kept intact in the file.
 

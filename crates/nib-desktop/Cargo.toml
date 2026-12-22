@@ -20,3 +20,10 @@ directories = "6"
 notify = "9"
 arboard = { version = "3.7", default-features = false }
 rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
+
+# Window opacity (see src/opacity.rs). Windows needs no crate for it.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+x11rb = "0.13"

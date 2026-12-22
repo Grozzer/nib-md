@@ -1044,10 +1044,12 @@ dependencies = [
  "lexopt",
  "nib-core",
  "notify",
+ "objc2 0.6.5",
  "png",
  "rfd",
  "softbuffer",
  "winit",
+ "x11rb",
 ]
 
 [[package]]

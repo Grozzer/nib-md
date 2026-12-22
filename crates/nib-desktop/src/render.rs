@@ -116,6 +116,8 @@ pub struct Painter {
     glyphs: HashMap<(char, bool, bool), Option<Glyph>>,
     /// How italic text is drawn.
     italic: ItalicStyle,
+    /// Scratch space for the CRT glow, kept between frames.
+    crt: Crt,
 }
 
 impl Painter {
@@ -127,6 +129,7 @@ impl Painter {
             metrics,
             glyphs: HashMap::new(),
             italic: ItalicStyle::default(),
+            crt: Crt::default(),
         }
     }
 
@@ -243,6 +246,10 @@ impl Painter {
             // An underscore one dot below the baseline, at least two pixels thick.
             let (top, h) = m.span(m.base_dot + 1);
             canvas.fill(x, y + top, m.cell_w as i32, h.max(2), theme.text);
+        }
+        if theme.crt {
+            self.crt
+                .apply(canvas.buf, width as usize, height as usize, theme, m.dot);
         }
     }
 
@@ -452,6 +459,185 @@ impl Canvas<'_> {
     }
 }
 
+/// The CRT theme's glow and scanlines, drawn over a finished frame. The glow
+/// is the frame's brightness above the background, blurred and added back in
+/// the text colour; then every few rows of pixels are darkened.
+#[derive(Default)]
+struct Crt {
+    glow: Vec<u16>,
+    tmp: Vec<u16>,
+    sums: Vec<u32>,
+    /// One row of glow, back at full size.
+    row: Vec<u16>,
+}
+
+impl Crt {
+    /// How much of the blurred light is added back, out of 255.
+    const GLOW: u32 = 150;
+    /// How bright the dark scanlines are, out of 255.
+    const SCANLINE: u32 = 175;
+
+    fn apply(&mut self, buf: &mut [u32], w: usize, h: usize, theme: &Theme, dot: f32) {
+        if w == 0 || h == 0 {
+            return;
+        }
+        let level = |c: u32| ((c >> 16) & 0xFF) + ((c >> 8) & 0xFF) + (c & 0xFF);
+        let bg = level(theme.background);
+        let full = level(theme.text).saturating_sub(bg).max(1);
+        // The glow is soft, so it is worked out at a quarter of the size:
+        // each value is the average light of a 4 x 4 block.
+        const F: usize = 4;
+        let (gw, gh) = (w.div_ceil(F), h.div_ceil(F));
+        self.glow.clear();
+        self.glow.resize(gw * gh, 0);
+        for (y, row) in buf.chunks_exact(w).enumerate() {
+            let out = &mut self.glow[(y / F) * gw..(y / F + 1) * gw];
+            for (x, &c) in row.iter().enumerate() {
+                // Most of the screen is background, which gives no light.
+                if c != theme.background {
+                    out[x / F] += level(c).saturating_sub(bg).min(full) as u16;
+                }
+            }
+        }
+        for g in &mut self.glow {
+            *g = (*g as u32 * 255 / ((F * F) as u32 * full)) as u16;
+        }
+        self.tmp.resize(gw * gh, 0);
+        // Two box blurs come close to a soft round blur.
+        let r = ((dot * 2.0 / F as f32).round() as usize).max(1);
+        for _ in 0..2 {
+            blur_rows(&self.glow, &mut self.tmp, gw, r);
+            blur_columns(&self.tmp, &mut self.glow, &mut self.sums, gw, gh, r);
+        }
+        // The light each glow level adds, by channel.
+        let lift: Vec<[u32; 3]> = (0..=255u32)
+            .map(|g| {
+                let t = g * Self::GLOW / 255;
+                [16, 8, 0].map(|s| ((theme.text >> s) & 0xFF) * t / 255)
+            })
+            .collect();
+        // Scanlines a dot apart (at least two pixels), one pixel dark in each.
+        let period = (dot.round() as usize).max(2);
+        let shade = |c: u32, add: &[u32; 3], keep: u32| {
+            let ch = |i: usize, s: u32| {
+                let v = (((c >> s) & 0xFF) + add[i]).min(255);
+                (v * keep / 255) << s
+            };
+            ch(0, 16) | ch(1, 8) | ch(2, 0)
+        };
+        // Background pixels, by glow level, on bright and dark lines: most
+        // of the screen, so looked up rather than worked out.
+        let background: [Vec<u32>; 2] = [255, Self::SCANLINE].map(|keep| {
+            lift.iter()
+                .map(|a| shade(theme.background, a, keep))
+                .collect()
+        });
+        for (y, row) in buf.chunks_exact_mut(w).enumerate() {
+            let dark = y % period == period - 1;
+            let keep = if dark { Self::SCANLINE } else { 255 };
+            let lit = &background[dark as usize];
+            // Spread the glow back to full size smoothly, not in blocks.
+            let (a, b, t) = between(y, F, gh);
+            let (above, below) = (
+                &self.glow[a * gw..(a + 1) * gw],
+                &self.glow[b * gw..(b + 1) * gw],
+            );
+            self.sums.clear();
+            self.sums.extend(
+                above
+                    .iter()
+                    .zip(below)
+                    .map(|(&p, &q)| lerp(p, q, t, 2 * F as u32)),
+            );
+            // Then along the row: half a block before the first centre, then
+            // from each block's centre to the next.
+            self.row.resize(F / 2 + gw * F, 0);
+            let (head, blocks) = self.row.split_at_mut(F / 2);
+            head.fill(self.sums[0] as u16);
+            for (k, out) in blocks.chunks_exact_mut(F).enumerate() {
+                let (p, q) = (self.sums[k], self.sums[(k + 1).min(gw - 1)]);
+                if p == q {
+                    out.fill(p as u16);
+                    continue;
+                }
+                for (i, o) in out.iter_mut().enumerate() {
+                    let t = 2 * i as u32 + 1;
+                    *o = ((p * (2 * F as u32 - t) + q * t) / (2 * F as u32)) as u16;
+                }
+            }
+            for (px, &g) in row.iter_mut().zip(&self.row) {
+                let g = g.min(255) as usize;
+                *px = if *px == theme.background {
+                    lit[g]
+                } else {
+                    shade(*px, &lift[g], keep)
+                };
+            }
+        }
+    }
+}
+
+/// For row or column `i` of a picture worked out in blocks of `f`, the two
+/// nearest block centres (of `n`) and how far it is from the first towards
+/// the second, out of `2 * f`.
+fn between(i: usize, f: usize, n: usize) -> (usize, usize, u32) {
+    // In half pixels from the first block's centre.
+    let Some(t) = (2 * i + 1).checked_sub(f) else {
+        return (0, 0, 0);
+    };
+    let k = t / (2 * f);
+    (k.min(n - 1), (k + 1).min(n - 1), (t % (2 * f)) as u32)
+}
+
+/// `p` to `q` by `t` out of `d`.
+fn lerp(p: u16, q: u16, t: u32, d: u32) -> u32 {
+    (p as u32 * (d - t) + q as u32 * t) / d
+}
+
+/// Average each pixel with `r` neighbours either side, along rows.
+fn blur_rows(src: &[u16], dst: &mut [u16], w: usize, r: usize) {
+    let n = (2 * r + 1) as u32;
+    for (s, d) in src.chunks_exact(w).zip(dst.chunks_exact_mut(w)) {
+        let mut sum: u32 = s[..(r + 1).min(w)].iter().map(|&v| v as u32).sum();
+        for x in 0..w {
+            d[x] = (sum / n) as u16;
+            if x + r + 1 < w {
+                sum += s[x + r + 1] as u32;
+            }
+            if x >= r {
+                sum -= s[x - r] as u32;
+            }
+        }
+    }
+}
+
+/// Average each pixel with `r` neighbours above and below, a row at a time.
+fn blur_columns(src: &[u16], dst: &mut [u16], sums: &mut Vec<u32>, w: usize, h: usize, r: usize) {
+    let n = (2 * r + 1) as u32;
+    sums.clear();
+    sums.resize(w, 0);
+    for row in src.chunks_exact(w).take(r + 1) {
+        for (s, &v) in sums.iter_mut().zip(row) {
+            *s += v as u32;
+        }
+    }
+    for y in 0..h {
+        for (d, s) in dst[y * w..(y + 1) * w].iter_mut().zip(sums.iter()) {
+            *d = (s / n) as u16;
+        }
+        if y + r + 1 < h {
+            for (s, &v) in sums.iter_mut().zip(&src[(y + r + 1) * w..(y + r + 2) * w]) {
+                *s += v as u32;
+            }
+        }
+        if y >= r {
+            for (s, &v) in sums.iter_mut().zip(&src[(y - r) * w..(y - r + 1) * w]) {
+                *s -= v as u32;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -533,5 +719,33 @@ mod tests {
         let mut buf = vec![0; (w * h) as usize];
         p.paint(&grid, &crate::theme::SAND, &mut buf, w, h);
         assert!(buf.contains(&crate::theme::SAND.text));
+    }
+
+    #[test]
+    fn crt_has_scanlines_and_a_glow_round_text() {
+        use crate::theme::{CRT, PHOSPHOR};
+        let mut p = Painter::new(FontFace::departure_mono(), 28);
+        let mut grid = Grid::new(12, 3);
+        grid.put(4, 1, "#", 1, Default::default());
+        let m = p.metrics();
+        let (w, h) = (12 * m.cell_w, 3 * m.cell_h);
+        let paint = |p: &mut Painter, theme| {
+            let mut buf = vec![0; (w * h) as usize];
+            p.paint(&grid, theme, &mut buf, w, h);
+            buf
+        };
+        let plain = paint(&mut p, &PHOSPHOR);
+        let crt = paint(&mut p, &CRT);
+        let at = |buf: &[u32], x: u32, y: u32| buf[(y * w + x) as usize];
+        // Far from the text: plain background, every other row darker.
+        assert_eq!(at(&plain, 0, 0), PHOSPHOR.background);
+        assert_eq!(at(&crt, 0, 0), PHOSPHOR.background);
+        assert!(at(&crt, 0, 1) < PHOSPHOR.background, "a dark scanline");
+        // Just beside the character, the background glows green.
+        let (x, y) = (4 * m.cell_w - 2, m.cell_h + m.cell_h / 2 - 1);
+        let y = y - y % 2;
+        assert_eq!(at(&plain, x, y), PHOSPHOR.background);
+        let green = |c: u32| (c >> 8) & 0xFF;
+        assert!(green(at(&crt, x, y)) > green(PHOSPHOR.background) + 8);
     }
 }

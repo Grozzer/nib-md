@@ -123,6 +123,8 @@ pub enum Effect {
     SetItalic(crate::config::ItalicStyle),
     /// Blink the cursor, or not.
     SetCursorBlink(bool),
+    /// Make the whole window this opaque, in percent.
+    SetOpacity(u8),
     /// Read the clipboard and send it back as [`Input::Paste`].
     ReadClipboard,
     /// Read this file off the UI thread and send it back as [`Input::Loaded`].

@@ -44,7 +44,7 @@ Nib has been built and run on Windows 11. Its code compiles for 64-bit ARM Linux
 | Ctrl+S | Save now |
 | Ctrl+Shift+Space | Status bar, then file path (click it to copy), then nothing |
 | Ctrl+= / Ctrl+- | Larger / smaller text |
-| Ctrl+L | Next colour theme (Sand, Paper, Moss, Night, Phosphor) |
+| Ctrl+L | Next colour theme (Sand, Paper, Moss, Night, Phosphor, CRT) |
 | F11 | Full screen |
 | Ctrl+Q | Save and quit |
 
@@ -93,7 +93,8 @@ Open **Settings** from the menu (Esc). Up and Down choose a setting, Left and Ri
 |---|---|---|
 | Font | Departure Mono (pixel font) or JetBrains Mono (smooth) | Departure Mono |
 | Text size | 1x, 1.5x, 2x, 2.5x, 3x, 4x (also Ctrl+= and Ctrl+-) | 1.5x |
-| Theme | Sand, Paper, Moss, Night, Phosphor (green on black, like an old CRT terminal); also Ctrl+L | Sand |
+| Theme | Sand, Paper, Moss, Night, Phosphor (green on black, like an old CRT terminal), CRT (Phosphor with still scanlines and a soft glow); also Ctrl+L | Sand |
+| Window opacity | 100% down to 70%: lets what is behind the window show through, text included. Works on Windows, macOS and Linux under X11 with a compositor; not on Wayland (recent Raspberry Pi OS) | 100% |
 | Italic shown as | Underlined, or Slanted (JetBrains Mono's real italic; Departure Mono's pixels lean) | Underlined |
 | Column width | Full width, or 50, 60, 64, 72, 80 or 100 characters | Full width |
 | Cursor blink | On or off | Off |
@@ -116,7 +117,8 @@ column_width = "full"        # or a number of characters from 20 up
 font = "Departure Mono"      # or "JetBrains Mono"
 autosave_seconds = 30        # 5 to 3600
 status_bar = false
-theme = "Sand"               # "Paper", "Moss", "Night" or "Phosphor"
+theme = "Sand"               # "Paper", "Moss", "Night", "Phosphor" or "CRT"
+opacity = 100                # window opacity in percent, 50 to 100
 italic = "underline"         # or "slant"
 cursor_blink = false
 typewriter = false

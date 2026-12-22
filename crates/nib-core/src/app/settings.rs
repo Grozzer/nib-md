@@ -12,6 +12,7 @@ pub enum Row {
     Font,
     TextSize,
     Theme,
+    Opacity,
     Italic,
     ColumnWidth,
     CursorBlink,
@@ -21,10 +22,11 @@ pub enum Row {
     WritingFolder,
 }
 
-pub const ROWS: [Row; 10] = [
+pub const ROWS: [Row; 11] = [
     Row::Font,
     Row::TextSize,
     Row::Theme,
+    Row::Opacity,
     Row::Italic,
     Row::ColumnWidth,
     Row::CursorBlink,
@@ -44,6 +46,8 @@ const COLUMN_WIDTHS: [Option<usize>; 7] = [
     Some(80),
     Some(100),
 ];
+/// Window opacities offered, in percent.
+const OPACITY: [u64; 7] = [100, 95, 90, 85, 80, 75, 70];
 /// Autosave intervals offered, in seconds.
 const AUTOSAVE: [u64; 5] = [10, 30, 60, 120, 300];
 
@@ -53,6 +57,7 @@ impl Row {
             Row::Font => "Font",
             Row::TextSize => "Text size",
             Row::Theme => "Theme",
+            Row::Opacity => "Window opacity",
             Row::Italic => "Italic shown as",
             Row::ColumnWidth => "Column width",
             Row::CursorBlink => "Cursor blink",
@@ -97,6 +102,7 @@ impl App {
             Row::Font => s.font.name().into(),
             Row::TextSize => config::size_label(s.text_size),
             Row::Theme => s.theme.name().into(),
+            Row::Opacity => format!("{}%", s.opacity),
             Row::Italic => s.italic.label().into(),
             Row::ColumnWidth => match s.column_width {
                 None => "Full width".into(),
@@ -139,6 +145,13 @@ impl App {
                     .unwrap_or(0);
                 s.theme = step(&ThemeChoice::ALL, i, delta);
                 effects.push(Effect::SetTheme(s.theme));
+            }
+            Row::Opacity => {
+                // Right makes the window more see-through; the ends stop.
+                let i = nearest(&OPACITY, s.opacity as u64);
+                let last = OPACITY.len() as isize - 1;
+                s.opacity = OPACITY[(i as isize + delta).clamp(0, last) as usize] as u8;
+                effects.push(Effect::SetOpacity(s.opacity));
             }
             Row::Italic => {
                 let i = ItalicStyle::ALL

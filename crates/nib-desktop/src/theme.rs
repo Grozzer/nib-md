@@ -7,6 +7,8 @@ pub struct Theme {
     pub text: u32,
     pub dim: u32,
     pub selection: u32,
+    /// Draw scanlines and a glow over the text, like a CRT screen.
+    pub crt: bool,
 }
 
 pub const SAND: Theme = Theme {
@@ -15,6 +17,7 @@ pub const SAND: Theme = Theme {
     text: 0x3A2E22,
     dim: 0x564734,
     selection: 0xA9966F,
+    crt: false,
 };
 
 pub const PAPER: Theme = Theme {
@@ -23,6 +26,7 @@ pub const PAPER: Theme = Theme {
     text: 0x22201C,
     dim: 0x6A645A,
     selection: 0xCFC6B4,
+    crt: false,
 };
 
 pub const MOSS: Theme = Theme {
@@ -31,6 +35,7 @@ pub const MOSS: Theme = Theme {
     text: 0x232B1C,
     dim: 0x465238,
     selection: 0x93A273,
+    crt: false,
 };
 
 pub const NIGHT: Theme = Theme {
@@ -39,6 +44,7 @@ pub const NIGHT: Theme = Theme {
     text: 0xD8D2C4,
     dim: 0x8F8A7E,
     selection: 0x3B4046,
+    crt: false,
 };
 
 /// Green phosphor on black, like an old CRT terminal.
@@ -48,11 +54,19 @@ pub const PHOSPHOR: Theme = Theme {
     text: 0x33FF66,
     dim: 0x1E9E46,
     selection: 0x1F4A2A,
+    crt: false,
+};
+
+/// Phosphor on a CRT: the same colours with scanlines and a glow.
+pub const CRT: Theme = Theme {
+    name: "CRT",
+    crt: true,
+    ..PHOSPHOR
 };
 
 /// Every theme, for the contrast test.
 #[cfg(test)]
-pub const THEMES: [Theme; 5] = [SAND, PAPER, MOSS, NIGHT, PHOSPHOR];
+pub const THEMES: [Theme; 6] = [SAND, PAPER, MOSS, NIGHT, PHOSPHOR, CRT];
 
 /// The colours for a theme chosen in the core.
 pub fn for_choice(choice: nib_core::config::ThemeChoice) -> Theme {
@@ -63,6 +77,7 @@ pub fn for_choice(choice: nib_core::config::ThemeChoice) -> Theme {
         Moss => MOSS,
         Night => NIGHT,
         Phosphor => PHOSPHOR,
+        Crt => CRT,
     }
 }
 

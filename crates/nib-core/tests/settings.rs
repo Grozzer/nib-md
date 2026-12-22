@@ -56,6 +56,7 @@ fn settings_lists_every_setting_with_its_value() {
         "Font",
         "Text size",
         "Theme",
+        "Window opacity",
         "Column width",
         "Cursor blink",
         "Status bar on start",
@@ -87,9 +88,14 @@ fn left_and_right_change_and_save_at_once() {
     assert!(e.contains(&Effect::SetTextSize(28)));
     let e = keys(&mut a, "<Down><Left>");
     assert!(
-        e.contains(&Effect::SetTheme(ThemeChoice::Phosphor)),
+        e.contains(&Effect::SetTheme(ThemeChoice::Crt)),
         "Left wraps round"
     );
+    let e = keys(&mut a, "<Down><Right><Right>");
+    assert!(e.contains(&Effect::SetOpacity(90)));
+    assert!(config_text(&e).unwrap().contains("opacity = 90"));
+    let e = keys(&mut a, "<Left><Left><Left>");
+    assert!(e.contains(&Effect::SetOpacity(100)), "stops at 100%");
     let e = keys(&mut a, "<Down><Right>");
     assert!(e.contains(&Effect::SetItalic(ItalicStyle::Slant)));
     assert!(config_text(&e).unwrap().contains("italic = \"slant\""));
@@ -112,7 +118,7 @@ fn left_and_right_change_and_save_at_once() {
 fn column_width_applies_immediately() {
     let mut a = app(&"word ".repeat(40));
     open_settings(&mut a);
-    keys(&mut a, "<Down><Down><Down><Down><Right><Esc>");
+    keys(&mut a, "<Down><Down><Down><Down><Down><Right><Esc>");
     let first = screen(&a).lines().nth(1).unwrap().to_string();
     assert!(first.trim().len() <= 50, "{first}");
     assert!(first.starts_with("     "), "centred");
@@ -129,6 +135,8 @@ fn ctrl_l_cycles_themes_and_remembers() {
     assert_eq!(a.theme(), ThemeChoice::Night);
     keys(&mut a, "<C-l>");
     assert_eq!(a.theme(), ThemeChoice::Phosphor);
+    keys(&mut a, "<C-l>");
+    assert_eq!(a.theme(), ThemeChoice::Crt);
     keys(&mut a, "<C-l>");
     assert_eq!(a.theme(), ThemeChoice::Sand, "and round again");
 }
@@ -165,6 +173,9 @@ fn typewriter_scrolling_keeps_the_cursor_in_the_middle() {
 fn status_bar_on_start_shows_it_now_too() {
     let mut a = app("one two");
     open_settings(&mut a);
-    keys(&mut a, "<Down><Down><Down><Down><Down><Down><Right><Esc>");
+    keys(
+        &mut a,
+        "<Down><Down><Down><Down><Down><Down><Down><Right><Esc>",
+    );
     assert!(screen(&a).contains("2 words"));
 }
