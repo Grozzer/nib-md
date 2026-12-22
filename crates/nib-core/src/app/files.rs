@@ -69,6 +69,8 @@ pub enum NamePurpose {
         path: PathBuf,
         is_file: bool,
     },
+    /// The writing folder, typed (in a terminal, which has no picker).
+    WritingFolder,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -452,7 +454,7 @@ impl App {
                     *selected = 1 - *selected;
                     Vec::new()
                 }
-                Key::Enter if *selected == 0 => vec![Effect::PickFolder],
+                Key::Enter if *selected == 0 => self.pick_folder(),
                 Key::Enter | Key::Escape => {
                     self.screens.clear();
                     Vec::new()
@@ -594,7 +596,7 @@ impl App {
                 self.screens.clear();
                 return self.copy_path();
             }
-            "Change writing folder..." => return vec![Effect::PickFolder],
+            "Change writing folder..." => return self.pick_folder(),
             "Settings" => self.screens.push(Screen::Settings { selected: 0 }),
             "Keyboard shortcuts" => self.screens.push(Screen::Shortcuts { scroll: 0 }),
             "Quit" => return self.quit(),
@@ -625,6 +627,47 @@ impl App {
     }
 
     /// The folder picker answered: this is the writing folder now.
+    /// Choose the writing folder: the system picker, or in a terminal a
+    /// typed path.
+    pub(super) fn pick_folder(&mut self) -> Vec<Effect> {
+        if !self.terminal {
+            return vec![Effect::PickFolder];
+        }
+        let start = self
+            .state
+            .library
+            .clone()
+            .or_else(|| self.home.clone())
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.name_prompt = Some(NamePrompt {
+            purpose: NamePurpose::WritingFolder,
+            label: "Writing folder:".into(),
+            // Selected: typing replaces it, arrows keep it to edit.
+            input: LineInput::new(&start, true),
+            error: None,
+        });
+        Vec::new()
+    }
+
+    /// A writing folder typed in a terminal. `~` is the home folder.
+    fn typed_folder(&mut self, typed: &str) -> Result<Vec<Effect>, String> {
+        let typed = typed.trim();
+        if typed.is_empty() {
+            return Err("Type the path of a folder.".into());
+        }
+        let path = match (typed.strip_prefix('~'), &self.home) {
+            (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
+                home.join(rest.trim_start_matches(['/', '\\']))
+            }
+            _ => PathBuf::from(typed),
+        };
+        if self.disk.list_dir(&path).is_err() {
+            return Err(format!("There is no folder at {}.", path.display()));
+        }
+        Ok(self.folder_picked(Some(path)))
+    }
+
     pub(super) fn folder_picked(&mut self, path: Option<PathBuf>) -> Vec<Effect> {
         let Some(path) = path else {
             return Vec::new();
@@ -837,6 +880,7 @@ impl App {
             NamePurpose::NewFolder { dir } => self.create_folder(dir, &typed),
             NamePurpose::SaveAs { dir } => self.save_as(dir, &typed),
             NamePurpose::Rename { path, is_file } => self.rename(path, *is_file, &typed),
+            NamePurpose::WritingFolder => self.typed_folder(&typed),
         };
         match result {
             Ok(effects) => {

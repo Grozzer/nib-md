@@ -255,3 +255,63 @@ fn shortcuts_fit_a_narrow_window() {
     assert!(s.contains("Arrows"), "{s}");
     assert!(s.lines().all(|l| l.chars().count() <= 30));
 }
+
+// ----- in a terminal -----
+
+fn terminal_app() -> App {
+    let mut a = app("text");
+    a.set_terminal(Some(std::env::temp_dir()));
+    a
+}
+
+#[test]
+fn a_terminal_leaves_out_what_the_terminal_decides() {
+    let mut a = terminal_app();
+    open_settings(&mut a);
+    let s = screen(&a);
+    assert!(s.contains("Theme") && s.contains("Italic shown as"), "{s}");
+    assert!(!s.contains("Font") && !s.contains("Text size"), "{s}");
+    assert!(!s.contains("Window opacity"), "{s}");
+    keys(&mut a, "<Esc><Esc>");
+    let e = keys(&mut a, "<C-=>");
+    assert!(config_text(&e).is_none());
+    assert!(screen(&a).contains("The terminal sets the text size."));
+}
+
+#[test]
+fn a_terminal_types_the_writing_folder() {
+    let mut a = terminal_app();
+    let e = keys(&mut a, "<Esc>change<Enter>");
+    assert!(!e.contains(&Effect::PickFolder));
+    assert!(screen(&a).contains("Writing folder:"), "{}", screen(&a));
+    // A folder that is not there is refused, and nothing changes.
+    // The suggestion is selected, so typing replaces it.
+    keys(&mut a, "no-such-folder-for-nib<Enter>");
+    assert!(
+        screen(&a).contains("There is no folder at"),
+        "{}",
+        screen(&a)
+    );
+    // ~ is the home folder.
+    for _ in 0.."no-such-folder-for-nib".len() {
+        keys(&mut a, "<BS>");
+    }
+    keys(&mut a, "~<Enter>");
+    assert!(
+        matches!(a.screens().last(), Some(Screen::Files(_))),
+        "{}",
+        screen(&a)
+    );
+}
+
+#[test]
+fn a_terminal_lists_the_alt_keys() {
+    let mut a = terminal_app();
+    keys(&mut a, "<F1><End>");
+    let s = screen(&a);
+    assert!(
+        s.contains("In a terminal") && s.contains("Alt+letter"),
+        "{s}"
+    );
+    assert!(!s.contains("Larger / smaller text"));
+}

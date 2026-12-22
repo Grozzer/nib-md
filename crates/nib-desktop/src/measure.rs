@@ -10,7 +10,7 @@ use nib_core::time::Now;
 use nib_core::{App, Input, parse_keys};
 
 use crate::render::{FontFace, Painter};
-use crate::theme;
+use nib_host::theme;
 
 const SIZE: (u32, u32) = (800, 480);
 

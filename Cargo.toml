@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/nib-core", "crates/nib-desktop"]
+members = ["crates/nib-core", "crates/nib-host", "crates/nib-desktop", "crates/nib-term"]
 
 [workspace.package]
 edition = "2024"

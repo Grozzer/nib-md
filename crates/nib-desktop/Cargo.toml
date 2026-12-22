@@ -11,13 +11,12 @@ path = "src/main.rs"
 
 [dependencies]
 nib-core = { path = "../nib-core" }
+nib-host = { path = "../nib-host" }
 fontdue = "0.9"
 lexopt = "0.3"
 png = "0.18"
 softbuffer = "0.4"
 winit = "0.30"
-directories = "6"
-notify = "9"
 arboard = { version = "3.7", default-features = false }
 rfd = { version = "0.18", default-features = false, features = ["gtk3"] }
 

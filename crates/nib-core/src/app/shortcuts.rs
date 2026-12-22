@@ -29,7 +29,7 @@ impl App {
         let mac = self.mac;
         let s = |pc: &str| self.shortcut(pc);
         let pick = |m: &str, pc: &str| if mac { m.to_string() } else { pc.to_string() };
-        vec![
+        let mut entries = vec![
             Heading("Writing"),
             K("Arrows".into(), "Move; Up and Down follow wrapped lines"),
             K(
@@ -116,7 +116,29 @@ impl App {
             K(s("Ctrl+L"), "Next colour theme"),
             K(pick("Cmd+Ctrl+F", "F11"), "Full screen"),
             K("F1".into(), "These shortcuts"),
-        ]
+        ];
+        if self.terminal {
+            // The terminal owns the text size and the window.
+            entries
+                .retain(|e| !matches!(e, Entry::Key(_, "Larger / smaller text" | "Full screen")));
+            // Most terminals cannot send these, so Alt stands in.
+            entries.extend([
+                Heading("In a terminal"),
+                K(
+                    "Alt+letter".into(),
+                    "Ctrl+Shift+letter (Alt+S save as, Alt+N new folder)",
+                ),
+                K("Alt+I".into(), "Italic (Ctrl+I is Tab in a terminal)"),
+                K("Alt+Space".into(), "Ctrl+Shift+Space"),
+                K("Alt+Enter".into(), "Ctrl+Enter"),
+                K("Alt+1 to Alt+9".into(), "Ctrl+1 to Ctrl+9"),
+                K(
+                    "Alt+. / Alt+,".into(),
+                    "Next / previous tab (also Ctrl+Page Down / Up)",
+                ),
+            ]);
+        }
+        entries
     }
 
     /// The list laid out for `width` columns: actions wrap under themselves.

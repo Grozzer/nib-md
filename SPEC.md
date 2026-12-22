@@ -24,12 +24,14 @@ Rendered Markdown preview, split panes, tabs (milestone 7, after version 1), plu
 
 ## 2. Architecture
 
-A Cargo workspace with two crates:
+A Cargo workspace with four crates:
 
 | Crate | Contains | Must not contain |
 |---|---|---|
-| `nib-core` | Text buffer, cursor and selection, undo, wrapping, Markdown styling, folders and files, saving and recovery, menus, all app state | Any window, font, pixel or clipboard code |
-| `nib-desktop` | Window, key translation, font drawing, themes, clipboard, native folder picker | Editing or file rules |
+| `nib-core` | Text buffer, cursor and selection, undo, wrapping, Markdown styling, folders and files, saving and recovery, menus, all app state | Any window, font, pixel, terminal or clipboard code |
+| `nib-host` | What both front ends share: reading the clock, finding and writing `config.toml`, the data folder, watching the open file, theme colours | Editing or file rules |
+| `nib-desktop` | The window (`nib`): key translation, font drawing, clipboard, native folder picker | Editing or file rules |
+| `nib-term` | The terminal version (`nib-term`): key translation, painting the grid with escape codes, clipboard | Editing or file rules |
 
 **The core draws to a grid of character cells, not to pixels.** Its public shape is roughly:
 
@@ -38,10 +40,10 @@ app.handle(Input) -> Vec<Effect>   // keys, resize, tick, file events in; clipbo
 app.view(cols, rows) -> Grid       // cells: grapheme, width, style role, selected; plus cursor position
 ```
 
-The desktop crate paints that grid. This has two benefits:
+The desktop and terminal crates paint that grid. This has two benefits:
 
 - Nearly all behaviour can be tested without opening a window.
-- A terminal version (for a Raspberry Pi with no desktop) can be added later as a third crate without rewriting the editor. Do not build it now.
+- The terminal version (section 15) shares the whole editor with the window.
 
 Pass the clock into the core rather than reading it there, so autosave can be tested.
 
@@ -63,6 +65,7 @@ Latest stable releases as of 21 December 2026. These were compiled together on L
 | Window opacity | `objc2` 0.6 (macOS), `x11rb` 0.13 (Linux X11) | Windows calls user32 directly; both crates already come in through winit and arboard |
 | Config | `serde`, `toml` 1, `directories` 6 | |
 | Arguments, snapshots | `lexopt` 0.3, `png` 0.18 | |
+| Terminal | `crossterm` 0.29 | Only in `nib-term` |
 
 Do not add a GUI framework, web view, async runtime or Markdown parser. Ask before adding any other dependency.
 
@@ -298,6 +301,7 @@ Stop after each one, summarise what works, and wait for the user to try it.
 5. **Markdown.** Styling and typing help.
 6. **Finish.** Settings, themes, second font, performance measurements, Windows release build, Linux build, README.
 7. **Tabs** (after version 1). Several documents open at once, one per tab, each with its own cursor, undo history, recovery copy and saving as in section 7. Opening a file from a list opens it in the current tab, or switches to its tab if it is already open; Ctrl+Enter in a file list opens it in a new tab. Ctrl+1 to Ctrl+9 go to tab 1 to 9 (Ctrl+9 is always the last tab), Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous tab, and Ctrl+W closes the current tab (saving first, as when quitting). To keep the writing screen text-only, tabs show only when asked for: the bottom line can list them (Ctrl+Shift+Space, section 4), switching shows the tab's number and name on the bottom line for a moment (`2/3  chapter-02`), the status bar includes the tab number, and the menu gains "Open tabs" (Ctrl+T) listing them. Reopen the same tabs on the next start. Background tabs keep autosaving and retrying failed saves; changes made elsewhere are checked when a tab is shown again. Tabs reopened from last time are read only when first shown, so starting does not download every file. A file given on the command line opens in a new tab (or its tab). Closing the last tab leaves an empty text and opens Files. *Done.*
+8. **Terminal version** (section 15). `nib-term`, sharing the editor through `nib-core` and the clock, config and themes through `nib-host`. *Done on Windows; builds for the Pi and macOS but not yet tried there.*
 
 **Version 1 is done when** the user can start the app, choose a folder, create a folder and a file, write with Markdown styling, switch files, and quit, all without the mouse, and the same text then opens correctly in Obsidian or Typora.
 
@@ -305,7 +309,7 @@ Stop after each one, summarise what works, and wait for the user to try it.
 
 Use these unless told otherwise:
 
-- It is a graphical window, not a terminal app.
+- It is a graphical window first; the terminal version (section 15) is the same editor for a Pi with no desktop or for SSH.
 - Ctrl+L switches colour theme rather than changing screen brightness.
 - Monospace fonts only, which keeps the app simpler and makes a terminal version possible later.
 - Italic is shown as underlined by default, because the pixel font has no italic. The "Italic shown as" setting (`italic = "slant"`) slants it instead: JetBrains Mono uses its real italic style, and Departure Mono leans its pixels one dot right for every four rows above the baseline.
@@ -316,3 +320,16 @@ Use these unless told otherwise:
 - Create a brief `CLAUDE.md` with the build and test commands, the crate boundary rule from section 2 and the principles from section 1.
 - If a rule here turns out to be wrong in practice, say so and propose a change to this file. Do not quietly work around it.
 - Commit at each milestone, and do not push unless asked.
+
+## 15. The terminal version
+
+`nib-term [FILE or FOLDER]` runs the same editor in a terminal: the Raspberry Pi's console with no desktop, a terminal window, or over SSH. It shares `config.toml`, `state.toml`, recovery copies and open tabs with the window, so do not run both at once on the same files.
+
+- **Colours.** With `COLORTERM=truecolor` (and on Windows) themes look as in the window. Other terminals get the nearest of their 256 colours. The Linux console, `TERM=dumb` and `NO_COLOR` use the terminal's own colours with dim, bold and reverse.
+- **What the terminal decides.** Font, text size, the window and its opacity. Settings leaves those rows out, and Ctrl+= says "The terminal sets the text size." "Italic shown as: Slanted" uses the terminal's italic.
+- **Keys.** Most terminals cannot send Ctrl+Shift+letter, Ctrl+Enter, Ctrl+Tab or Ctrl+1 to 9 (Ctrl+I is Tab, Ctrl+3 is Esc). Terminals with the kitty keyboard protocol, and the Windows console, can, and Nib asks for it. Elsewhere Alt stands in: Alt+letter is Ctrl+Shift+letter (Alt+I italic, Alt+S save as), Alt+Space is Ctrl+Shift+Space, Alt+Enter is Ctrl+Enter, Alt+1 to 9 are Ctrl+1 to 9, and Alt+. / Alt+, (or Ctrl+Page Down / Up) are the next and previous tab. The F1 page lists these under "In a terminal".
+- **Writing folder.** There is no picker: Nib asks for the path, with `~` for the home folder, and refuses one that is not a folder.
+- **Clipboard.** The system clipboard when there is one. Copies also go to the terminal with OSC 52, so over SSH they reach your own computer's clipboard (not on the Linux console, which would print it). With no system clipboard, paste gives what was last copied in Nib; the terminal's own paste (often Ctrl+Shift+V) always works.
+- **Mouse.** Click, drag to select and the wheel work. Most terminals still select their own way with Shift held.
+- **Idle.** One thread reads keys; the main loop sleeps until a key, a file change or the core's next deadline, and redraws only changed rows.
+- **Leaving.** The terminal is put back on quit, on a crash, and if the terminal goes away (a dropped SSH connection), which saves first.

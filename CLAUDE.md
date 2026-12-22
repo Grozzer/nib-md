@@ -7,7 +7,7 @@ A small keyboard-only Markdown writing app in Rust. SPEC.md is the source of tru
 - Build: `cargo build` (release: `cargo build --release`, binary `target/release/nib[.exe]`)
 - Test: `cargo test`
 - Lint: `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`
-- Run: `cargo run -- path/to/file.md`
+- Run: `cargo run -- path/to/file.md`; terminal version: `cargo run -p nib-term -- path/to/file.md`
 - Time key presses on a big file (release build): `cargo run --release -- --measure path/to/1mb.md`. Targets are in SPEC.md section 10; results are recorded in README.md.
 - Snapshot without a window: `cargo run -- --snapshot out.png --size 800x480 --keys "Hello<Enter><C-End>" file.md`. Look at the PNG after any visual change. Key notation is documented in `crates/nib-core/src/input.rs` (`parse_keys`).
 
@@ -15,8 +15,10 @@ fmt, clippy and tests must all pass before a milestone is finished. Commit at ea
 
 ## Crate boundary
 
-- `crates/nib-core`: text buffer, cursor and selection, undo, wrapping, Markdown styling, folders and files, saving and recovery, menus, all app state. **No window, font, pixel or clipboard code.** It takes `Input`, returns `Effect`s, and draws to a `Grid` of character cells. The clock is passed in, never read.
-- `crates/nib-desktop`: window (winit), key translation (including macOS Cmd/Option mapping), font drawing, themes, clipboard, native folder picker. **No editing or file rules.**
+- `crates/nib-core`: text buffer, cursor and selection, undo, wrapping, Markdown styling, folders and files, saving and recovery, menus, all app state. **No window, font, pixel, terminal or clipboard code.** It takes `Input`, returns `Effect`s, and draws to a `Grid` of character cells. The clock is passed in, never read.
+- `crates/nib-host`: shared by both front ends: clock, `config.toml` reading and writing, data folder, file watcher, theme colours. **No editing or file rules.**
+- `crates/nib-desktop`: window (winit), key translation (including macOS Cmd/Option mapping), font drawing, clipboard, native folder picker. **No editing or file rules.**
+- `crates/nib-term`: the terminal version (crossterm): key translation (Alt stands in for keys terminals cannot send), painting the grid with escape codes, clipboard (system, OSC 52, or its own). **No editing or file rules.** `App::set_terminal` tells the core it has no picker, font or window.
 
 Do not add a GUI framework, web view, async runtime or Markdown parser. Ask before adding any dependency not listed in SPEC.md section 2.
 

@@ -38,6 +38,20 @@ pub const ROWS: [Row; 12] = [
     Row::WritingFolder,
 ];
 
+/// The settings that mean something in a terminal, which has its own font,
+/// text size and window.
+const TERMINAL_ROWS: [Row; 9] = [
+    Row::Theme,
+    Row::Italic,
+    Row::ColumnWidth,
+    Row::CursorBlink,
+    Row::StatusBar,
+    Row::Typewriter,
+    Row::Autosave,
+    Row::NewFileTab,
+    Row::WritingFolder,
+];
+
 /// Column widths offered (`None` is the full window).
 const COLUMN_WIDTHS: [Option<usize>; 7] = [
     None,
@@ -99,6 +113,11 @@ fn seconds(s: u64) -> String {
 }
 
 impl App {
+    /// The rows of the Settings screen.
+    fn setting_rows(&self) -> &'static [Row] {
+        if self.terminal { &TERMINAL_ROWS } else { &ROWS }
+    }
+
     pub(super) fn setting_value(&self, row: Row) -> String {
         let s = &self.settings;
         match row {
@@ -193,7 +212,7 @@ impl App {
                 s.autosave_seconds = step(&AUTOSAVE, i, delta);
             }
             Row::NewFileTab => s.new_file_in_new_tab = !s.new_file_in_new_tab,
-            Row::WritingFolder => return vec![Effect::PickFolder],
+            Row::WritingFolder => return self.pick_folder(),
         }
         self.layout();
         effects.push(self.config_write());
@@ -202,9 +221,10 @@ impl App {
 
     /// Keys on the Settings screen.
     pub(super) fn settings_key(&mut self, selected: usize, k: KeyPress) -> Vec<Effect> {
-        let row = ROWS[selected.min(ROWS.len() - 1)];
+        let rows = self.setting_rows();
+        let row = rows[selected.min(rows.len() - 1)];
         let mut move_to = |d: isize| {
-            let n = (selected as isize + d).clamp(0, ROWS.len() as isize - 1) as usize;
+            let n = (selected as isize + d).clamp(0, rows.len() as isize - 1) as usize;
             if let Some(super::Screen::Settings { selected }) = self.screens.last_mut() {
                 *selected = n;
             }
@@ -212,8 +232,8 @@ impl App {
         match k.key {
             Key::Up => move_to(-1),
             Key::Down => move_to(1),
-            Key::Home => move_to(-(ROWS.len() as isize)),
-            Key::End => move_to(ROWS.len() as isize),
+            Key::Home => move_to(-(rows.len() as isize)),
+            Key::End => move_to(rows.len() as isize),
             Key::Left => return self.change_setting(row, -1),
             Key::Right | Key::Enter | Key::Space => return self.change_setting(row, 1),
             Key::Escape => {
@@ -240,7 +260,13 @@ impl App {
         if top > 0 {
             grid.put_str(left, 1, "Settings", right, Style::default());
         }
-        for (i, row) in ROWS.iter().enumerate().skip(first).take(visible) {
+        for (i, row) in self
+            .setting_rows()
+            .iter()
+            .enumerate()
+            .skip(first)
+            .take(visible)
+        {
             let y = top + i - first;
             let mark = if i == selected { "> " } else { "  " };
             let label_end = grid.put_str(

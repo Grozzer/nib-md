@@ -159,6 +159,10 @@ pub struct App {
     last_query: String,
     /// Name shortcuts the macOS way.
     mac: bool,
+    /// Running in a terminal: no folder picker, font, text size or window.
+    terminal: bool,
+    /// The home folder, for `~` in a typed folder path.
+    home: Option<PathBuf>,
     /// Full-screen views over the writing screen; empty while writing.
     screens: Vec<Screen>,
     /// The name prompt (new file, new folder, rename), while open.
@@ -208,6 +212,8 @@ impl App {
             find: None,
             last_query: String::new(),
             mac: false,
+            terminal: false,
+            home: None,
             screens: Vec::new(),
             name_prompt: None,
             state,
@@ -218,6 +224,15 @@ impl App {
             load_id: 0,
             pending: Vec::new(),
         }
+    }
+
+    /// Running in a terminal: the writing folder is typed rather than
+    /// picked, `~` meaning `home`; Settings leaves out the font, text size
+    /// and opacity, which the terminal decides; and the shortcuts page adds
+    /// the keys terminals cannot send.
+    pub fn set_terminal(&mut self, home: Option<PathBuf>) {
+        self.terminal = true;
+        self.home = home;
     }
 
     /// Load files off the UI thread with [`Effect::Load`] (the desktop app);
@@ -1094,6 +1109,10 @@ impl App {
     }
 
     fn change_text_size(&mut self, delta: isize) -> Vec<Effect> {
+        if self.terminal {
+            self.notice = Some("The terminal sets the text size.".into());
+            return Vec::new();
+        }
         let last = config::TEXT_SIZES.len() as isize - 1;
         let i = (self.settings.text_size as isize + delta).clamp(0, last) as usize;
         if i == self.settings.text_size {

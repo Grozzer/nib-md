@@ -2,7 +2,7 @@
 
 A small, keyboard-only writing app for Markdown files. It runs on Windows, Linux (including 64-bit Raspberry Pi OS) and macOS.
 
-**Status: version 1 (milestones 1 to 6).** Choose a writing folder, browse and manage its folders and files, and write Markdown with styling, list help, selection, copy and paste, undo, find and the mouse, in five colour themes and two fonts. Your work is saved safely (see below). Tabs are planned next (milestone 7).
+**Status: milestones 1 to 8.** Choose a writing folder, browse and manage its folders and files, and write Markdown with styling, list help, selection, copy and paste, undo, find and the mouse, in six colour themes and two fonts, with several files open in tabs. Your work is saved safely (see below). There is also a terminal version, `nib-term`, for a Raspberry Pi with no desktop or for writing over SSH (see "In a terminal").
 
 ## Build and run
 
@@ -147,6 +147,33 @@ typewriter = false
 If the file cannot be read, Nib uses defaults and says so; it keeps a copy (`config.broken.toml`) before replacing it. Unknown keys are kept.
 
 Nib also remembers, in `state.toml` next to the recovery copies, your writing folder, the last file, where the cursor was in each file, and the window's size and place (it reopens on a screen that is still connected).
+
+## In a terminal
+
+`nib-term` is the same editor in a terminal: the Raspberry Pi's console with no desktop, any terminal window, or over SSH. Build it with:
+
+```
+cargo build --release -p nib-term
+```
+
+and run `target/release/nib-term [file or folder]` (about 1.5 MB). It needs none of the Linux desktop packages above, only `build-essential`. It shares your settings, writing folder, open tabs and recovery copies with the window version, so run one or the other, not both.
+
+- Themes show in their own colours where the terminal can (most can); the Linux console uses its own colours. The terminal decides the font, text size and window, so Settings leaves those out.
+- Most terminals cannot send Ctrl+Shift+letter, Ctrl+Enter, Ctrl+Tab or Ctrl+1 to 9, so Alt stands in:
+
+| Key | Does |
+|---|---|
+| Alt+letter | Ctrl+Shift+letter: Alt+S save as, Alt+N new folder, Alt+G previous match |
+| Alt+I | Italic (in a terminal Ctrl+I is Tab) |
+| Alt+Space | Ctrl+Shift+Space: status bar, tabs, path |
+| Alt+Enter | Ctrl+Enter: new tab from Files, tick a task |
+| Alt+1 to Alt+9 | Go to a tab |
+| Alt+. / Alt+, (or Ctrl+Page Down / Up) | Next / previous tab |
+
+  Terminals with the kitty keyboard protocol (kitty, WezTerm, foot, Ghostty), and Windows, send the Ctrl keys as normal. F1 lists all of this.
+- Choosing the writing folder asks you to type its path (`~` is your home folder).
+- Copying uses the system clipboard if there is one, and also tells the terminal (OSC 52), so over SSH it reaches your own computer's clipboard in most terminals. The terminal's own paste (often Ctrl+Shift+V) always works.
+- Hold Shift to select with the terminal's own mouse instead of Nib's.
 
 ## Speed and size
 

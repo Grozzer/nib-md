@@ -1,13 +1,10 @@
 // No console window for release builds on Windows.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod clock;
-mod config;
 mod keys;
 mod measure;
 mod opacity;
 mod render;
-mod theme;
 
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
@@ -17,7 +14,6 @@ use std::rc::Rc;
 use nib_core::disk::{ReadOnlyDisk, RealDisk};
 use nib_core::time::Now;
 use nib_core::{APP_NAME, App, Effect, Input, MouseKind};
-use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, StartCause, WindowEvent};
@@ -25,10 +21,11 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy}
 use winit::keyboard::ModifiersState;
 use winit::window::{Fullscreen, Window, WindowId};
 
-use crate::clock::Clock;
 use crate::keys::Mods;
 use crate::render::{FontFace, Painter};
-use crate::theme::Theme;
+use nib_host::clock::Clock;
+use nib_host::theme::Theme;
+use nib_host::{config, theme};
 
 const DEFAULT_WINDOW: (f64, f64) = (800.0, 480.0);
 
@@ -88,12 +85,6 @@ fn parse_args() -> Result<Args, lexopt::Error> {
     Ok(args)
 }
 
-/// The app's local (not roaming) data folder: recovery copies and
-/// `state.toml`. Never inside the user's folders.
-fn data_dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("", "", APP_NAME).map(|d| d.data_local_dir().to_path_buf())
-}
-
 fn main() -> ExitCode {
     attach_console();
     let args = match parse_args() {
@@ -133,7 +124,7 @@ fn main() -> ExitCode {
         };
     }
     let clock = Clock::new();
-    let mut app = App::new(Box::new(RealDisk), data_dir());
+    let mut app = App::new(Box::new(RealDisk), nib_host::data_dir());
     app.set_mac(cfg!(target_os = "macos"));
     app.set_async_loading(true);
     app.load_config(config::read().as_deref());
@@ -234,7 +225,7 @@ struct Gui {
     app: App,
     clock: Clock,
     proxy: EventLoopProxy<UserEvent>,
-    watcher: Option<RecommendedWatcher>,
+    watcher: Option<nib_host::watch::FileWatcher>,
     /// Effects from before the window existed.
     pending: Vec<Effect>,
     painter: Painter,
@@ -373,26 +364,10 @@ impl Gui {
     fn watch(&mut self, path: Option<PathBuf>) {
         self.watcher = None;
         let Some(path) = path else { return };
-        let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) else {
-            return;
-        };
-        let name = path.file_name().map(|n| n.to_os_string());
         let proxy = self.proxy.clone();
-        let handler = move |res: notify::Result<notify::Event>| {
-            if let Ok(ev) = res
-                && ev.paths.iter().any(|p| p.file_name() == name.as_deref())
-            {
-                let _ = proxy.send_event(UserEvent::FileChanged);
-            }
-        };
-        match notify::recommended_watcher(handler) {
-            Ok(mut w) => {
-                if w.watch(dir, RecursiveMode::NonRecursive).is_ok() {
-                    self.watcher = Some(w);
-                }
-            }
-            Err(e) => eprintln!("{APP_NAME}: not watching for changes: {e}"),
-        }
+        self.watcher = nib_host::watch::watch_file(&path, move || {
+            let _ = proxy.send_event(UserEvent::FileChanged);
+        });
     }
 
     fn apply(&mut self, effects: Vec<Effect>, event_loop: &ActiveEventLoop) {

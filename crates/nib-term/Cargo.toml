@@ -1,0 +1,21 @@
+[package]
+name = "nib-term"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Nib in a terminal, for a Raspberry Pi with no desktop or over SSH. The
+# editor is nib-core, unchanged; this crate only reads keys and paints the
+# grid with escape codes.
+
+[[bin]]
+name = "nib-term"
+path = "src/main.rs"
+
+[dependencies]
+nib-core = { path = "../nib-core" }
+nib-host = { path = "../nib-host" }
+crossterm = "0.29"
+lexopt = "0.3"
+arboard = { version = "3.7", default-features = false }

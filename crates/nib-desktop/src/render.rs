@@ -13,7 +13,7 @@ use fontdue::{Font, FontSettings};
 use nib_core::config::{FontChoice, ItalicStyle};
 use nib_core::{Cell, Grid};
 
-use crate::theme::{Theme, mix};
+use nib_host::theme::{Theme, mix};
 
 /// A bundled monospace font.
 pub struct FontFace {
@@ -655,7 +655,7 @@ mod tests {
         let m = p.metrics();
         let (w, h) = (3 * m.cell_w, m.cell_h);
         let mut buf = vec![0; (w * h) as usize];
-        p.paint(&grid, &crate::theme::SAND, &mut buf, w, h);
+        p.paint(&grid, &nib_host::theme::SAND, &mut buf, w, h);
         buf.sort_unstable();
         buf.dedup();
         buf
@@ -681,7 +681,7 @@ mod tests {
             assert_eq!(m.px, 11.0);
             assert!((0..14).all(|i| m.span(i).1 == k as i32));
         }
-        let sand = crate::theme::SAND;
+        let sand = nib_host::theme::SAND;
         let mut two = vec![sand.text, sand.background];
         two.sort_unstable();
         assert_eq!(colours(FontFace::departure_mono(), 28), two);
@@ -717,13 +717,13 @@ mod tests {
         let m = p.metrics();
         let (w, h) = (4 * m.cell_w, m.cell_h);
         let mut buf = vec![0; (w * h) as usize];
-        p.paint(&grid, &crate::theme::SAND, &mut buf, w, h);
-        assert!(buf.contains(&crate::theme::SAND.text));
+        p.paint(&grid, &nib_host::theme::SAND, &mut buf, w, h);
+        assert!(buf.contains(&nib_host::theme::SAND.text));
     }
 
     #[test]
     fn crt_has_scanlines_and_a_glow_round_text() {
-        use crate::theme::{CRT, PHOSPHOR};
+        use nib_host::theme::{CRT, PHOSPHOR};
         let mut p = Painter::new(FontFace::departure_mono(), 28);
         let mut grid = Grid::new(12, 3);
         grid.put(4, 1, "#", 1, Default::default());
