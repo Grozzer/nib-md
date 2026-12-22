@@ -5,6 +5,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use super::LoadTarget;
 use super::{App, Choice, Prompt, PromptKind, text_area};
 use crate::disk::Stamp;
 use crate::document::{Document, SaveResult};
@@ -21,6 +22,8 @@ pub enum Screen {
     },
     Menu(ListView),
     Files(FileList),
+    /// The menu's "Open tabs" list.
+    Tabs(ListView),
     /// The Settings screen, with the selected row.
     Settings {
         selected: usize,
@@ -33,6 +36,8 @@ pub enum Screen {
     Opening {
         name: String,
         id: u64,
+        /// Where the file goes when it arrives.
+        target: super::LoadTarget,
     },
 }
 
@@ -140,9 +145,10 @@ impl LineInput {
 }
 
 /// The menu (Esc): label, shortcut.
-const MENU: [(&str, &str); 11] = [
+const MENU: [(&str, &str); 12] = [
     ("Keep writing", ""),
     ("Files", "Ctrl+O"),
+    ("Open tabs", ""),
     ("New file", "Ctrl+N"),
     ("New folder", "Ctrl+T"),
     ("Save as new file...", "Ctrl+Shift+S"),
@@ -153,7 +159,6 @@ const MENU: [(&str, &str); 11] = [
     ("Keyboard shortcuts", "F1"),
     ("Quit", "Ctrl+Q"),
 ];
-const MENU_FILES: usize = 1;
 
 fn bin_name() -> &'static str {
     if cfg!(windows) {
@@ -174,14 +179,24 @@ impl App {
         let arg = arg.map(|p| std::path::absolute(&p).unwrap_or(p));
         match arg {
             Some(p) if self.disk.list_dir(&p).is_ok() => {
+                // Last time's tabs stay open behind the browser.
+                if let Some(f) = self.restore_tabs(None) {
+                    self.open(Some(f), now);
+                }
                 self.root = Some(self.root_for_folder(&p));
                 self.screens.clear();
                 let root = self.root.clone().unwrap_or_else(|| p.clone());
                 self.push_files(root, p);
                 vec![Effect::Redraw]
             }
-            Some(p) => self.open(Some(p), now),
+            Some(p) => {
+                let f = self.restore_tabs(Some(p.clone())).unwrap_or(p);
+                self.open(Some(f), now)
+            }
             None => {
+                if let Some(f) = self.restore_tabs(None) {
+                    return self.open(Some(f), now);
+                }
                 let last = self.state.last_file.clone();
                 if let Some(f) = last.filter(|f| self.disk.stamp(f).ok().flatten().is_some()) {
                     self.open(Some(f), now)
@@ -222,6 +237,7 @@ impl App {
     }
 
     pub(super) fn write_state(&mut self) {
+        self.remember_tabs();
         if let Some(p) = &self.state_path {
             let _ = self.disk.write_private(p, self.state.to_text().as_bytes());
         }
@@ -243,19 +259,29 @@ impl App {
             self.screens.clear();
             return vec![Effect::Redraw];
         }
+        // Already open in another tab: go there.
+        if let Some(i) = self.find_tab(&path) {
+            return self.switch_tab(i);
+        }
         self.leave_document();
+        self.load(path, LoadTarget::Current)
+    }
+
+    /// Read `path` for `target`, off the UI thread when the desktop asks for
+    /// that.
+    pub(super) fn load(&mut self, path: PathBuf, target: LoadTarget) -> Vec<Effect> {
         let name = names::display_name(&file_name(&path)).to_string();
         if self.async_loading {
             self.load_id += 1;
             let id = self.load_id;
-            self.screens.push(Screen::Opening { name, id });
+            self.screens.push(Screen::Opening { name, id, target });
             return vec![Effect::Load { id, path }];
         }
         let result = match self.disk.read(&path) {
             Ok(b) => Ok((b, self.disk.stamp(&path).ok().flatten())),
             Err(e) => Err(e.to_string()),
         };
-        self.loaded(path, result)
+        self.loaded(path, result, target)
     }
 
     /// A file arrived from [`Effect::Load`] (or was read directly).
@@ -263,6 +289,7 @@ impl App {
         &mut self,
         path: PathBuf,
         result: Result<(Vec<u8>, Option<Stamp>), String>,
+        target: LoadTarget,
     ) -> Vec<Effect> {
         if let Some(Screen::Opening { .. }) = self.screens.last() {
             self.screens.pop();
@@ -270,10 +297,13 @@ impl App {
         match result {
             Ok((bytes, stamp)) => {
                 let doc = Document::from_bytes(Some(path), bytes, stamp);
-                self.install(doc)
+                self.install_in_tab(doc, target)
             }
             Err(e) => {
                 self.notice = Some(format!("Could not open {}: {e}", file_name(&path)));
+                if let LoadTarget::Existing(p) = &target {
+                    self.drop_later_tab(p);
+                }
                 vec![Effect::Redraw]
             }
         }
@@ -418,7 +448,7 @@ impl App {
                 }
                 _ => Vec::new(),
             },
-            Screen::Menu(view) => {
+            Screen::Menu(view) | Screen::Tabs(view) => {
                 if !list_nav(view, k, page) {
                     return self.list_action(k);
                 }
@@ -435,7 +465,7 @@ impl App {
 
     fn top_view(&mut self) -> Option<&mut ListView> {
         match self.screens.last_mut() {
-            Some(Screen::Menu(v)) => Some(v),
+            Some(Screen::Menu(v) | Screen::Tabs(v)) => Some(v),
             Some(Screen::Files(f)) => Some(&mut f.view),
             _ => None,
         }
@@ -486,7 +516,7 @@ impl App {
             }
             Key::Enter | Key::Right => {
                 if let Some(item) = item {
-                    return self.choose_item(item, k.key == Key::Right);
+                    return self.choose_item(item, k.key == Key::Right, k.ctrl);
                 }
             }
             Key::F(2) => {
@@ -504,7 +534,10 @@ impl App {
         Vec::new()
     }
 
-    fn choose_item(&mut self, item: Item, right: bool) -> Vec<Effect> {
+    fn choose_item(&mut self, item: Item, right: bool, ctrl: bool) -> Vec<Effect> {
+        if let (Some(Screen::Tabs(_)), ItemKind::Action(i)) = (self.screens.last(), item.kind) {
+            return self.switch_tab(i);
+        }
         match (item.kind, item.path) {
             (ItemKind::Action(i), _) if !right => self.menu_action(i),
             (ItemKind::Create(0), _) if !right => {
@@ -515,6 +548,7 @@ impl App {
                 self.ask_new_folder();
                 Vec::new()
             }
+            (ItemKind::File, Some(p)) if ctrl => self.open_in_new_tab(p),
             (ItemKind::File, Some(p)) if !right => self.open_file(p),
             (ItemKind::Folder, Some(p)) => {
                 self.show_folder(p);
@@ -525,30 +559,35 @@ impl App {
     }
 
     fn menu_action(&mut self, i: usize) -> Vec<Effect> {
-        // The browser opens on top of the menu, so Esc comes back to it; other
+        let Some((label, _)) = MENU.get(i) else {
+            return Vec::new();
+        };
+        // Lists open on top of the menu, so Esc comes back to it; other
         // actions leave the menu.
-        if i != MENU_FILES && matches!(self.screens.last(), Some(Screen::Menu(_))) {
+        let list = matches!(*label, "Files" | "Open tabs");
+        if !list && matches!(self.screens.last(), Some(Screen::Menu(_))) {
             self.screens.pop();
         }
-        match i {
-            0 => self.screens.clear(),
-            1 => self.open_files(),
-            2 => self.ask_new_file(),
-            3 => self.ask_new_folder(),
-            4 => self.ask_save_as(),
-            5 => {
+        match *label {
+            "Keep writing" => self.screens.clear(),
+            "Files" => self.open_files(),
+            "Open tabs" => self.open_tab_list(),
+            "New file" => self.ask_new_file(),
+            "New folder" => self.ask_new_folder(),
+            "Save as new file..." => self.ask_save_as(),
+            "Find" => {
                 self.screens.clear();
                 self.start_find();
             }
-            6 => {
+            "Copy file path" => {
                 self.screens.clear();
                 return self.copy_path();
             }
-            7 => return vec![Effect::PickFolder],
-            8 => self.screens.push(Screen::Settings { selected: 0 }),
-            9 => self.screens.push(Screen::Shortcuts { scroll: 0 }),
-            10 => return self.quit(),
-            _ => {}
+            "Change writing folder..." => return vec![Effect::PickFolder],
+            "Settings" => self.screens.push(Screen::Settings { selected: 0 }),
+            "Keyboard shortcuts" => self.screens.push(Screen::Shortcuts { scroll: 0 }),
+            "Quit" => return self.quit(),
+            other => debug_assert!(false, "menu entry {other} does nothing"),
         }
         Vec::new()
     }
@@ -738,11 +777,20 @@ impl App {
             if let Some(rec) = &self.recovery {
                 let _ = rec.remove(self.disk.as_mut(), old.as_deref());
             }
-            self.doc = Document::untitled();
-            self.layout();
-            self.pending.push(Effect::SetTitle(self.title()));
-            self.pending.push(Effect::WatchFile(None));
+            if self.tab_count() > 1 {
+                // Its tab closes, showing the next one.
+                let effects = self.drop_current_tab();
+                self.pending.extend(effects);
+            } else {
+                self.doc = Document::untitled();
+                self.layout();
+                self.write_state();
+                self.pending.push(Effect::SetTitle(self.title()));
+                self.pending.push(Effect::WatchFile(None));
+            }
         }
+        self.delete_in_tabs(path);
+        self.write_state();
         self.notice = Some(format!("Moved {name} to the {}.", bin_name()));
         self.refresh_lists();
     }
@@ -876,6 +924,7 @@ impl App {
             }
         }
         self.state.renamed(from, &to);
+        self.rename_in_tabs(from, &to);
         self.write_state();
         self.refresh_lists();
         if let Some(Screen::Files(f)) = self.screens.last_mut() {
@@ -922,6 +971,10 @@ impl App {
                 grid.put_str(left, 3, "Esc to cancel", right, Style::DIM);
             }
             Screen::Menu(v) => self.draw_list(grid, None, v, "", (left, right), 1),
+            Screen::Tabs(v) => {
+                grid.put_str(left, 1, "Open tabs", right, Style::default());
+                self.draw_list(grid, None, v, "", (left, right), 3);
+            }
             Screen::Files(f) => {
                 // The folder's path from the top folder: `Writing / Stories`.
                 let mut title = file_name(&f.root);
@@ -1104,7 +1157,7 @@ fn browser_items(disk: &mut dyn crate::disk::Disk, dir: &Path) -> io::Result<Vec
     Ok(items)
 }
 
-fn file_name(p: &Path) -> String {
+pub(super) fn file_name(p: &Path) -> String {
     p.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| p.to_string_lossy().into_owned())
@@ -1116,4 +1169,19 @@ pub fn load_file(path: &Path) -> Result<(Vec<u8>, Option<Stamp>), String> {
     let mut d = RealDisk;
     let bytes = d.read(path).map_err(|e: io::Error| e.to_string())?;
     Ok((bytes, d.stamp(path).ok().flatten()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_menu_entry_does_something() {
+        for i in 0..MENU.len() {
+            let mut app = App::new(Box::new(crate::disk::ReadOnlyDisk), None);
+            app.open_menu();
+            // Panics (in tests) on an entry with no action.
+            app.menu_action(i);
+        }
+    }
 }

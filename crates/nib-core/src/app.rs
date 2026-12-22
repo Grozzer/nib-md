@@ -17,7 +17,11 @@ use crate::time::Now;
 mod files;
 mod settings;
 mod shortcuts;
+mod tabs;
+use files::file_name;
 pub use files::{FileList, LineInput, NamePrompt, NamePurpose, Screen, load_file};
+pub use tabs::LoadTarget;
+use tabs::Tab;
 
 /// Files larger than this open with a warning.
 pub const LARGE_FILE_BYTES: usize = 5 * 1024 * 1024;
@@ -60,6 +64,8 @@ pub enum PromptKind {
     Restore { copy: RecoveryCopy },
     /// Quitting would leave changes unsaved.
     QuitUnsaved,
+    /// Closing the tab would leave changes unsaved.
+    CloseUnsaved,
     /// Move a file or folder to the bin?
     ConfirmDelete { path: PathBuf },
 }
@@ -76,6 +82,7 @@ pub enum Choice {
     OpenFileAsItIs,
     KeepWriting,
     QuitAnyway,
+    CloseAnyway,
     Delete,
     Cancel,
 }
@@ -122,7 +129,11 @@ pub struct Find {
 }
 
 pub struct App {
+    /// The document being written in (the current tab's).
     doc: Document,
+    /// Every open tab, in order; the current one is `Tab::Current`.
+    tabs: Vec<Tab>,
+    current: usize,
     disk: Box<dyn Disk>,
     recovery: Option<RecoveryDir>,
     now: Now,
@@ -177,6 +188,8 @@ impl App {
             .unwrap_or_default();
         App {
             doc: Document::untitled(),
+            tabs: vec![Tab::Current],
+            current: 0,
             disk,
             recovery: data.map(|d| RecoveryDir::new(d.join("recovery"))),
             now: Now::default(),
@@ -423,6 +436,9 @@ impl App {
     pub fn next_deadline(&self) -> Option<u64> {
         let mut next = self.doc.next_deadline(self.autosave_ms());
         let mut consider = |t: u64| next = Some(next.map_or(t, |n| n.min(t)));
+        if let Some(t) = self.background_deadline() {
+            consider(t);
+        }
         if let Some(t) = self.check_at {
             consider(t);
         }
@@ -539,8 +555,11 @@ impl App {
             Input::Loaded { id, path, result } => {
                 // Ignore a load that was cancelled (Esc) or replaced.
                 match self.screens.last() {
-                    Some(Screen::Opening { id: want, .. }) if *want == id => {
-                        self.loaded(path, result)
+                    Some(Screen::Opening {
+                        id: want, target, ..
+                    }) if *want == id => {
+                        let target = target.clone();
+                        self.loaded(path, result, target)
                     }
                     _ => Vec::new(),
                 }
@@ -573,7 +592,15 @@ impl App {
                 _ => None,
             };
         }
+        // Tabs wait while a file is being opened.
+        let opening = matches!(self.screens.last(), Some(Screen::Opening { .. }));
         let effects = match (k.key, k.shift) {
+            (Key::Tab, shift) if !opening => self.step_tab(if shift { -1 } else { 1 }),
+            (Char('w'), _) if !opening => {
+                self.screens.clear();
+                self.close_tab()
+            }
+            (Char(c @ '1'..='9'), false) if !opening => self.number_tab(c as usize - '0' as usize),
             (Char('o'), _) => {
                 self.find = None;
                 self.open_files();
@@ -635,6 +662,7 @@ impl App {
         if let Some(r) = doc.tick(&mut io, autosave_ms) {
             effects.extend(self.after_save(r, false));
         }
+        self.run_background_timers();
         if self.check_at.is_some_and(|t| self.now.ms >= t) {
             self.check_at = None;
             effects.extend(self.check_disk());
@@ -743,22 +771,38 @@ impl App {
             None => {}
         }
         let reason = match self.save_now() {
-            SaveResult::Saved | SaveResult::Clean | SaveResult::ReadOnly => {
-                return self.quit_now();
-            }
-            SaveResult::NoFile if !self.doc.is_dirty() => return self.quit_now(),
-            SaveResult::NoFile => "This text has no file yet.".to_string(),
-            SaveResult::Failed(e) => format!("Saving failed: {e}."),
-            SaveResult::Changed(_) => "The file was changed outside Nib.".to_string(),
-            SaveResult::Deleted => "The file was deleted outside Nib.".to_string(),
+            SaveResult::Saved | SaveResult::Clean | SaveResult::ReadOnly => None,
+            SaveResult::NoFile if !self.doc.is_dirty() => None,
+            SaveResult::NoFile => Some("This text has no file yet.".to_string()),
+            SaveResult::Failed(e) => Some(format!("Saving failed: {e}.")),
+            SaveResult::Changed(_) => Some("The file was changed outside Nib.".to_string()),
+            SaveResult::Deleted => Some("The file was deleted outside Nib.".to_string()),
         };
-        let (doc, mut io) = self.io();
-        doc.write_recovery(&mut io);
-        let name = self.doc_name();
+        // Every other tab too.
+        let mut unsaved = self.save_background_tabs();
+        if reason.is_none() && unsaved.is_empty() {
+            return self.quit_now();
+        }
+        if reason.is_some() {
+            let (doc, mut io) = self.io();
+            doc.write_recovery(&mut io);
+            unsaved.insert(0, self.doc_name());
+        }
+        let first = match (&reason, unsaved.len()) {
+            (Some(reason), 1) => format!("Your changes to {} are not saved. {reason}", unsaved[0]),
+            (_, 1) => format!("Your changes to {} are not saved.", unsaved[0]),
+            _ => {
+                let last = unsaved.pop().unwrap_or_default();
+                format!(
+                    "Your changes to {} and {last} are not saved.",
+                    unsaved.join(", ")
+                )
+            }
+        };
         self.prompt = Some(Prompt {
             kind: PromptKind::QuitUnsaved,
             message: vec![
-                format!("Your changes to {name} are not saved. {reason}"),
+                first,
                 "A recovery copy is kept and offered next time.".into(),
             ],
             options: vec![
@@ -845,6 +889,8 @@ impl App {
             }
             (PromptKind::QuitUnsaved, Choice::QuitAnyway) => return self.quit_now(),
             (PromptKind::QuitUnsaved, _) => {}
+            (PromptKind::CloseUnsaved, Choice::CloseAnyway) => return self.drop_current_tab(),
+            (PromptKind::CloseUnsaved, _) => {}
             (PromptKind::ConfirmDelete { .. }, _) => {}
         }
         Vec::new()
@@ -1085,8 +1131,13 @@ impl App {
             group_thousands(n),
             if n == 1 { "" } else { "s" }
         );
+        let tab = if self.tabs.len() > 1 {
+            format!("{}/{}  ", self.current + 1, self.tabs.len())
+        } else {
+            String::new()
+        };
         format!(
-            "{place}    {words}    {}    {}",
+            "{tab}{place}    {words}    {}    {}",
             self.save_state().label(),
             self.now.local.clock()
         )

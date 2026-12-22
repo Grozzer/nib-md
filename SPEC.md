@@ -111,6 +111,7 @@ The save state is one of `Saved`, `Unsaved`, `Saving` or `Not saved`. `Not saved
 ```
  > Keep writing
    Files                     Ctrl+O
+   Open tabs
    New file                  Ctrl+N
    New folder                Ctrl+T
    Save as new file...       Ctrl+Shift+S
@@ -168,6 +169,7 @@ Font, text size, theme, window opacity, italic shown as (underlined or slanted),
 | F11 | Full screen |
 | F1 | Keyboard shortcuts |
 | Ctrl+Q | Save and quit |
+| Ctrl+1 to Ctrl+9, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+W | Tabs (section 12, milestone 7) |
 | Arrows | Move; Up and Down follow wrapped lines and remember the column |
 | Ctrl+Left / Right | Move by word |
 | Home / End | Start / end of the wrapped line |
@@ -182,7 +184,7 @@ Font, text size, theme, window opacity, italic shown as (underlined or slanted),
 | Ctrl+Enter | Tick or untick a task line |
 
 - Match shortcuts on the logical key, not the physical position.
-- **macOS:** Cmd replaces Ctrl in every shortcut. Word movement and word deletion use Option (Option+Left/Right, Option+Backspace/Delete). Cmd+Left/Right go to the start/end of the line and Cmd+Up/Down to the start/end of the file. Full screen is Cmd+Ctrl+F instead of F11. The status bar is Cmd+Shift+Space, as on the other systems (Cmd+Space alone belongs to Spotlight). Option with a character key types a character, like AltGr, and never triggers a shortcut.
+- **macOS:** Cmd replaces Ctrl in every shortcut. Word movement and word deletion use Option (Option+Left/Right, Option+Backspace/Delete). Cmd+Left/Right go to the start/end of the line and Cmd+Up/Down to the start/end of the file. Full screen is Cmd+Ctrl+F instead of F11. The status bar is Cmd+Shift+Space, as on the other systems (Cmd+Space alone belongs to Spotlight). Option with a character key types a character, like AltGr, and never triggers a shortcut. Tabs: Cmd+1 to Cmd+9 and Cmd+W, but Cmd+Tab belongs to the app switcher, so the next and previous tab are Control+Tab and Control+Shift+Tab, or Cmd+Shift+] and Cmd+Shift+[ as in other Mac apps.
 - **UK keyboard:** AltGr arrives as Ctrl+Alt on Windows. It must type characters (such as €) and never trigger a Ctrl shortcut.
 - Support dead keys and basic IME text entry.
 - A movement, deletion or selection must never split a grapheme (test with `é` as two code points and with `👩‍🚀`).
@@ -292,7 +294,7 @@ Stop after each one, summarise what works, and wait for the user to try it.
 4. **Folders and files.** First run, menu, the file browser, create, rename, delete.
 5. **Markdown.** Styling and typing help.
 6. **Finish.** Settings, themes, second font, performance measurements, Windows release build, Linux build, README.
-7. **Tabs** (after version 1). Several documents open at once, one per tab, each with its own cursor, undo history, recovery copy and saving as in section 7. Opening a file from a list opens it in the current tab, or switches to its tab if it is already open; Ctrl+Enter in a file list opens it in a new tab. Ctrl+1 to Ctrl+9 go to tab 1 to 9 (Ctrl+9 is always the last tab), Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous tab, and Ctrl+W closes the current tab (saving first, as when quitting). To keep the writing screen text-only, there is no tab strip: switching shows the tab's number and name on the bottom line for a moment (`2/3  chapter-02`), the status bar includes the tab number, and the menu gains "Open tabs" listing them. Reopen the same tabs on the next start.
+7. **Tabs** (after version 1). Several documents open at once, one per tab, each with its own cursor, undo history, recovery copy and saving as in section 7. Opening a file from a list opens it in the current tab, or switches to its tab if it is already open; Ctrl+Enter in a file list opens it in a new tab. Ctrl+1 to Ctrl+9 go to tab 1 to 9 (Ctrl+9 is always the last tab), Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous tab, and Ctrl+W closes the current tab (saving first, as when quitting). To keep the writing screen text-only, there is no tab strip: switching shows the tab's number and name on the bottom line for a moment (`2/3  chapter-02`), the status bar includes the tab number, and the menu gains "Open tabs" listing them. Reopen the same tabs on the next start. Background tabs keep autosaving and retrying failed saves; changes made elsewhere are checked when a tab is shown again. Tabs reopened from last time are read only when first shown, so starting does not download every file. A file given on the command line opens in a new tab (or its tab). Closing the last tab leaves an empty text and opens Files. *Done.*
 
 **Version 1 is done when** the user can start the app, choose a folder, create a folder and a file, write with Markdown styling, switch files, and quit, all without the mouse, and the same text then opens correctly in Obsidian or Typora.
 

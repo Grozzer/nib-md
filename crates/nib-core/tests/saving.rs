@@ -758,3 +758,27 @@ fn save_as_is_refused_for_a_file_that_is_not_utf8() {
     assert!(!s.t.folder().join("b.md").exists());
     assert_eq!(fs::read(&s.file).unwrap(), b"caf\xE9");
 }
+
+// ----- tabs -----
+
+#[test]
+fn a_background_tab_keeps_retrying_a_failed_save() {
+    let s = Setup::new(b"hello");
+    let b = s.t.folder().join("b.md");
+    fs::write(&b, "other").unwrap();
+    let mut app = s.app(0);
+    s.disk.0.borrow_mut().fail = true;
+    keys(&mut app, 0, "<C-End>!<C-o>b<C-Enter>");
+    assert_eq!(app.tab_count(), 2);
+    assert_eq!(s.on_disk(), "hello", "the save failed");
+    assert!(
+        !s.t.recovery_files().is_empty(),
+        "a recovery copy covers it"
+    );
+    // The disk recovers; the background tab saves on its next retry.
+    s.disk.0.borrow_mut().fail = false;
+    let deadline = app.next_deadline().expect("a retry is due");
+    tick(&mut app, deadline);
+    assert_eq!(s.on_disk(), "hello!");
+    assert!(s.t.recovery_files().is_empty());
+}

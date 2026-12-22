@@ -78,6 +78,22 @@ Nib browses your **writing folder** (for example `OneDrive\Writing`): ordinary f
 
 In any list: Up, Down, Home, End, Page Up and Page Down move; Enter opens; typing filters; Backspace edits the filter; Esc clears the filter, then goes back; Left and Right go up and into folders (never above the writing folder); Tab sorts by newest or by name; F2 renames; Delete moves to the Recycle Bin (Trash on macOS and Linux) after asking. Names Windows does not allow are refused on every system, and nothing is ever overwritten.
 
+## Tabs
+
+Several files can be open at once, one per tab, each with its own cursor, undo history and recovery copy. There is no tab strip: switching shows the tab's number and name on the bottom line for a moment (`2/3  chapter-02`), and the status bar starts with the tab number.
+
+| Key | Action |
+|---|---|
+| Ctrl+Enter in Files | Open the file in a new tab (Enter opens it in this tab) |
+| Ctrl+1 to Ctrl+8 | Go to tab 1 to 8 |
+| Ctrl+9 | Go to the last tab |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
+| Ctrl+W | Close the tab, saving first (asks if it cannot be saved) |
+
+Opening a file that is already open goes to its tab. "Open tabs" in the menu lists them. Leaving a tab saves it; a tab in the background still retries a save that failed, and when you come back to it Nib checks whether the file changed elsewhere, as it does for the open file. Closing the last tab opens Files. The same tabs reopen next time, and each is read only when you first go to it, so starting does not download every file from OneDrive.
+
+On macOS: Cmd+1 to Cmd+9, Cmd+W, and Control+Tab or Cmd+Shift+] and Cmd+Shift+[ (Cmd+Tab switches apps).
+
 ## How your work is kept safe
 
 - **Recovery copies.** One second after you stop typing (and at least every five seconds while you type), Nib writes your unsaved text to its own folder: `%LOCALAPPDATA%\Nib\data\recovery` on Windows, `~/Library/Application Support/Nib/recovery` on macOS, `~/.local/share/nib/recovery` on Linux. Nothing is ever written into your writing folders except your own files.

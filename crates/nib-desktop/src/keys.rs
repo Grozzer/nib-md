@@ -111,6 +111,8 @@ fn translate_mac(key: &WKey, text: Option<&str>, m: Mods) -> Option<Input> {
             let k = named(n)?;
             match k {
                 Key::Space if m.logo && m.shift => press(Key::Space, true, true),
+                // Cmd+Tab belongs to the system; Control+Tab switches tabs.
+                Key::Tab if m.ctrl => press(Key::Tab, true, m.shift),
                 Key::Space => Some(Input::Text(" ".into())),
                 Key::Left if m.logo => press(Key::Home, false, m.shift),
                 Key::Right if m.logo => press(Key::End, false, m.shift),
@@ -125,6 +127,15 @@ fn translate_mac(key: &WKey, text: Option<&str>, m: Mods) -> Option<Input> {
         WKey::Character(s) => {
             if m.logo && m.ctrl && s.eq_ignore_ascii_case("f") {
                 return press(Key::F(11), false, false);
+            }
+            // Cmd+Shift+[ and ] go to the previous and next tab, as in other
+            // Mac apps.
+            if m.logo && m.shift {
+                match s.as_str() {
+                    "[" | "{" => return press(Key::Tab, true, true),
+                    "]" | "}" => return press(Key::Tab, true, false),
+                    _ => {}
+                }
             }
             if m.logo {
                 return press(shortcut_char(s)?, true, m.shift);
@@ -292,5 +303,30 @@ mod tests {
         );
         // Ctrl+Space belongs to macOS; Ctrl on its own is not a shortcut key.
         assert_eq!(translate(&ch("s"), None, CTRL, true), None);
+        // Tabs: Control+Tab (Cmd+Tab is the app switcher), Cmd+Shift+[ and ].
+        assert_eq!(
+            translate(&WKey::Named(NamedKey::Tab), None, CTRL, true),
+            key(Key::Tab, true, false)
+        );
+        let ctrl_shift = Mods {
+            shift: true,
+            ..CTRL
+        };
+        assert_eq!(
+            translate(&WKey::Named(NamedKey::Tab), None, ctrl_shift, true),
+            key(Key::Tab, true, true)
+        );
+        assert_eq!(
+            translate(&ch("}"), None, cmd_shift, true),
+            key(Key::Tab, true, false)
+        );
+        assert_eq!(
+            translate(&ch("{"), None, cmd_shift, true),
+            key(Key::Tab, true, true)
+        );
+        assert_eq!(
+            translate(&ch("1"), None, CMD, true),
+            key(Key::Char('1'), true, false)
+        );
     }
 }

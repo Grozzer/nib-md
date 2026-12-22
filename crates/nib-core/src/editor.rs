@@ -97,6 +97,11 @@ impl Editor {
         self.now_ms = ms;
     }
 
+    /// The next edit starts a new undo step (after switching away and back).
+    pub fn end_undo_step(&mut self) {
+        self.history.close();
+    }
+
     /// Replace all the text (a reload), keeping the cursor on the same line
     /// and column where that still exists. Counts as a change, and clears the
     /// undo history.

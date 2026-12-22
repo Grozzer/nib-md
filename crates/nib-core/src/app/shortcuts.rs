@@ -96,6 +96,16 @@ impl App {
             K("Left / Right".into(), "Parent folder / open a folder"),
             K("Tab".into(), "Sort by newest or by name"),
             K("F2 / Delete".into(), "Rename / delete"),
+            Heading("Tabs"),
+            K(s("Ctrl+Enter"), "In Files: open in a new tab"),
+            K(s("Ctrl+1 to Ctrl+8"), "Go to tab 1 to 8"),
+            K(s("Ctrl+9"), "Go to the last tab"),
+            K(pick("Control+Tab or Cmd+Shift+]", "Ctrl+Tab"), "Next tab"),
+            K(
+                pick("Control+Shift+Tab or Cmd+Shift+[", "Ctrl+Shift+Tab"),
+                "Previous tab",
+            ),
+            K(s("Ctrl+W"), "Close the tab (saving first)"),
             Heading("Screen"),
             K(
                 s("Ctrl+Shift+Space"),

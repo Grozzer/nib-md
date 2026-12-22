@@ -1,6 +1,6 @@
 //! Things Nib remembers between runs, kept apart from settings in
 //! `state.toml` in local app data: the writing folder, the last file and where
-//! the cursor was in each file. A missing or broken file just means starting
+//! the cursor was in each file, and the open tabs. A missing or broken file just means starting
 //! fresh.
 
 use std::path::{Path, PathBuf};
@@ -31,6 +31,9 @@ pub struct State {
     pub window: Option<WindowPlace>,
     /// Cursor char index per file, most recent first.
     pub cursors: Vec<(PathBuf, usize)>,
+    /// The open tabs, in order, and which one was in front.
+    pub tabs: Vec<PathBuf>,
+    pub current_tab: usize,
 }
 
 impl State {
@@ -62,6 +65,13 @@ impl State {
                 });
             }
         }
+        if let Some(Value::Array(a)) = t.get("tabs") {
+            s.tabs = a.iter().filter_map(path).collect();
+        }
+        s.current_tab = t
+            .get("current_tab")
+            .and_then(Value::as_integer)
+            .map_or(0, |n| n.max(0) as usize);
         if let Some(Value::Array(a)) = t.get("cursor") {
             for entry in a {
                 if let (Some(p), Some(pos)) = (
@@ -83,6 +93,16 @@ impl State {
         }
         if let Some(f) = &self.last_file {
             t.insert("last_file".into(), s(f));
+        }
+        if !self.tabs.is_empty() {
+            t.insert(
+                "tabs".into(),
+                Value::Array(self.tabs.iter().map(|p| s(p)).collect()),
+            );
+            t.insert(
+                "current_tab".into(),
+                Value::Integer(self.current_tab as i64),
+            );
         }
         if let Some(w) = &self.window {
             let mut wt = Table::new();
@@ -134,6 +154,7 @@ impl State {
             fix(f);
         }
         self.cursors.iter_mut().for_each(|(p, _)| fix(p));
+        self.tabs.iter_mut().for_each(fix);
     }
 }
 
@@ -151,6 +172,8 @@ mod tests {
             ..State::default()
         };
         s.remember_cursor(Path::new("a.md"), 42);
+        s.tabs = vec![PathBuf::from("a.md"), PathBuf::from("b.md")];
+        s.current_tab = 1;
         s.window = Some(WindowPlace {
             x: -1200,
             y: 40,
@@ -178,8 +201,10 @@ mod tests {
         let mut s = State::default();
         s.remember_cursor(Path::new("lib/Stories/harbour.md"), 7);
         s.last_file = Some(PathBuf::from("lib/Stories/harbour.md"));
+        s.tabs = vec![PathBuf::from("lib/Stories/harbour.md")];
         s.renamed(Path::new("lib/Stories"), Path::new("lib/Tales"));
         assert_eq!(s.cursor_for(Path::new("lib/Tales/harbour.md")), Some(7));
         assert_eq!(s.last_file, Some(PathBuf::from("lib/Tales/harbour.md")));
+        assert_eq!(s.tabs, vec![PathBuf::from("lib/Tales/harbour.md")]);
     }
 }
