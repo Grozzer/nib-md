@@ -43,7 +43,7 @@ Nib has been built and run on Windows 11. Its code compiles for 64-bit ARM Linux
 | Ctrl+G / Ctrl+Shift+G | Next / previous match |
 | Ctrl+S | Save now |
 | Ctrl+Shift+S | Save as a new file in the same folder, then carry on writing in it (the old file keeps what it last saved) |
-| Ctrl+Shift+Space | Status bar, then file path (click it to copy), then nothing |
+| Ctrl+Shift+Space | Status bar, then tabs, then file path (click it to copy), then nothing |
 | Ctrl+= / Ctrl+- | Larger / smaller text |
 | Ctrl+L | Next colour theme (Sand, Paper, Moss, Night, Phosphor, CRT) |
 | F11 | Full screen |
@@ -73,24 +73,26 @@ Nib browses your **writing folder** (for example `OneDrive\Writing`): ordinary f
 |---|---|
 | Esc | Open the menu (with a selection, the first Esc clears it). "Change writing folder..." is in the menu. |
 | Ctrl+O | Files (opens at the open file's folder; "New file..." and "New folder..." are at the top) |
-| Ctrl+N | New file, named with today's date (type to replace it) |
-| Ctrl+T | New folder |
+| Ctrl+N | New file, named with today's date (type to replace it). While writing it opens in a new tab, unless Settings says "New file opens in: this tab" |
+| Ctrl+Shift+N | New folder |
 
 In any list: Up, Down, Home, End, Page Up and Page Down move; Enter opens; typing filters; Backspace edits the filter; Esc clears the filter, then goes back; Left and Right go up and into folders (never above the writing folder); Tab sorts by newest or by name; F2 renames; Delete moves to the Recycle Bin (Trash on macOS and Linux) after asking. Names Windows does not allow are refused on every system, and nothing is ever overwritten.
 
 ## Tabs
 
-Several files can be open at once, one per tab, each with its own cursor, undo history and recovery copy. There is no tab strip: switching shows the tab's number and name on the bottom line for a moment (`2/3  chapter-02`), and the status bar starts with the tab number.
+Several files can be open at once, one per tab, each with its own cursor, undo history and recovery copy. Tabs stay out of sight unless you ask: switching shows the tab's number and name on the bottom line for a moment (`2/3  chapter-02`), the status bar starts with the tab number, and Ctrl+Shift+Space can show a line listing them, the current one highlighted: `| 1 | 2 - chapter-02 | 3 - notes | 4 | 5 |`. Names that do not fit become numbers.
 
 | Key | Action |
 |---|---|
+| Ctrl+T | Open tabs: the list of tabs (Ctrl+T again goes back) |
+| Ctrl+N | New file in a new tab |
 | Ctrl+Enter in Files | Open the file in a new tab (Enter opens it in this tab) |
 | Ctrl+1 to Ctrl+8 | Go to tab 1 to 8 |
 | Ctrl+9 | Go to the last tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl+W | Close the tab, saving first (asks if it cannot be saved) |
 
-Opening a file that is already open goes to its tab. "Open tabs" in the menu lists them. Leaving a tab saves it; a tab in the background still retries a save that failed, and when you come back to it Nib checks whether the file changed elsewhere, as it does for the open file. Closing the last tab opens Files. The same tabs reopen next time, and each is read only when you first go to it, so starting does not download every file from OneDrive.
+Opening a file that is already open goes to its tab. "Open tabs" in the menu (Ctrl+T) lists them. Leaving a tab saves it; a tab in the background still retries a save that failed, and when you come back to it Nib checks whether the file changed elsewhere, as it does for the open file. Closing the last tab opens Files. The same tabs reopen next time, and each is read only when you first go to it, so starting does not download every file from OneDrive.
 
 On macOS: Cmd+1 to Cmd+9, Cmd+W, and Control+Tab or Cmd+Shift+] and Cmd+Shift+[ (Cmd+Tab switches apps).
 

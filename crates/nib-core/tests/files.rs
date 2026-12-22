@@ -514,7 +514,7 @@ fn new_file_is_named_today_selected_so_typing_replaces_it() {
 fn new_folder_is_made_in_the_folder_on_screen_and_shown() {
     let s = Setup::new();
     let mut app = s.in_stories();
-    keys(&mut app, "<C-t>");
+    keys(&mut app, "<C-S-n>");
     assert!(screen(&app).contains("New folder:"));
     keys(&mut app, "Poems<Enter>");
     assert!(s.stories().join("Poems").is_dir());
@@ -538,7 +538,7 @@ fn bad_names_are_refused_with_a_reason_and_nothing_is_overwritten() {
         fs::read_to_string(s.stories().join("plan.md")).unwrap(),
         "Plan."
     );
-    keys(&mut app, "<Esc><C-t>Drafts<Enter>");
+    keys(&mut app, "<Esc><C-S-n>Drafts<Enter>");
     assert!(screen(&app).contains("There is already something called Drafts."));
 }
 
@@ -646,7 +646,8 @@ fn esc_opens_the_menu_with_shortcuts_and_no_projects() {
     let text = screen(&app);
     assert!(text.contains("> Keep writing"), "{text}");
     assert!(text.contains("Files") && text.contains("Ctrl+O"));
-    assert!(text.contains("New folder") && text.contains("Ctrl+T"));
+    assert!(text.contains("New folder") && text.contains("Ctrl+Shift+N"));
+    assert!(text.contains("Open tabs") && text.contains("Ctrl+T"));
     assert!(text.contains("Change writing folder..."));
     assert!(!text.to_lowercase().contains("project"));
     keys(&mut app, "<Down><Enter>");
@@ -774,7 +775,7 @@ fn the_menu_and_a_click_on_the_path_line_copy_the_path() {
         "{effects:?}"
     );
     assert!(screen(&app).contains("Copied the path."));
-    keys(&mut app, "<C-S-Space><C-S-Space>");
+    keys(&mut app, "<C-S-Space><C-S-Space><C-S-Space>");
     let click = Input::Mouse {
         kind: nib_core::MouseKind::Down,
         col: 5,

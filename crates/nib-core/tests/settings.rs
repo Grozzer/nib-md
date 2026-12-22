@@ -105,6 +105,12 @@ fn left_and_right_change_and_save_at_once() {
     assert!(e.contains(&Effect::SetCursorBlink(true)));
     let e = keys(&mut a, "<Down><Down><Down><Right>");
     assert!(config_text(&e).unwrap().contains("autosave_seconds = 60"));
+    let e = keys(&mut a, "<Down><Right>");
+    assert!(
+        config_text(&e)
+            .unwrap()
+            .contains("new_file_in_new_tab = false")
+    );
     let e = keys(&mut a, "<Down><Enter>");
     assert!(
         e.contains(&Effect::PickFolder),
@@ -200,7 +206,7 @@ fn settings_scroll_to_keep_the_selected_row_in_view() {
     resize(&mut a, COLS, 3);
     keys(&mut a, "<Up><Up>");
     let s = a.view(COLS, 3).to_text();
-    assert!(s.contains("> Typewriter scrolling"), "{s}");
+    assert!(s.contains("> Save to the file after"), "{s}");
 }
 
 #[test]

@@ -169,6 +169,8 @@ pub struct Settings {
     pub typewriter: bool,
     /// Window opacity in percent, [`MIN_OPACITY`] to 100.
     pub opacity: u8,
+    /// Ctrl+N while writing opens the new file in a new tab.
+    pub new_file_in_new_tab: bool,
 }
 
 impl Default for Settings {
@@ -184,6 +186,7 @@ impl Default for Settings {
             cursor_blink: false,
             typewriter: false,
             opacity: 100,
+            new_file_in_new_tab: true,
         }
     }
 }
@@ -282,6 +285,7 @@ pub fn load(text: Option<&str>) -> (Settings, ConfigFile, Option<String>) {
     for (key, slot) in [
         ("cursor_blink", &mut settings.cursor_blink),
         ("typewriter", &mut settings.typewriter),
+        ("new_file_in_new_tab", &mut settings.new_file_in_new_tab),
     ] {
         if let Some(v) = table.get(key) {
             match v.as_bool() {
@@ -354,6 +358,10 @@ impl ConfigFile {
         table.insert("cursor_blink".into(), Value::Boolean(settings.cursor_blink));
         table.insert("typewriter".into(), Value::Boolean(settings.typewriter));
         table.insert("opacity".into(), Value::Integer(settings.opacity as i64));
+        table.insert(
+            "new_file_in_new_tab".into(),
+            Value::Boolean(settings.new_file_in_new_tab),
+        );
         self.broken = false;
         toml::to_string(table).unwrap_or_default()
     }

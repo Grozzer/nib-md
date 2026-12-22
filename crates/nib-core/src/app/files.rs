@@ -54,10 +54,21 @@ pub struct FileList {
 /// What a name typed into the name prompt is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NamePurpose {
-    NewFile { dir: PathBuf },
-    NewFolder { dir: PathBuf },
-    SaveAs { dir: PathBuf },
-    Rename { path: PathBuf, is_file: bool },
+    /// `new_tab`: the file opens in a new tab (Ctrl+N while writing).
+    NewFile {
+        dir: PathBuf,
+        new_tab: bool,
+    },
+    NewFolder {
+        dir: PathBuf,
+    },
+    SaveAs {
+        dir: PathBuf,
+    },
+    Rename {
+        path: PathBuf,
+        is_file: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,9 +159,9 @@ impl LineInput {
 const MENU: [(&str, &str); 12] = [
     ("Keep writing", ""),
     ("Files", "Ctrl+O"),
-    ("Open tabs", ""),
+    ("Open tabs", "Ctrl+T"),
     ("New file", "Ctrl+N"),
-    ("New folder", "Ctrl+T"),
+    ("New folder", "Ctrl+Shift+N"),
     ("Save as new file...", "Ctrl+Shift+S"),
     ("Find", "Ctrl+F"),
     ("Copy file path", ""),
@@ -651,8 +662,14 @@ impl App {
             return;
         };
         let today = self.now.local.date();
+        // While writing, the new file gets its own tab (unless the setting
+        // says otherwise), shown as a blank page behind the prompt; Esc goes
+        // back. From Files it opens in this tab, as Enter does there.
+        let new_tab = self.settings.new_file_in_new_tab
+            && self.screens.is_empty()
+            && !self.current_is_blank();
         self.name_prompt = Some(NamePrompt {
-            purpose: NamePurpose::NewFile { dir },
+            purpose: NamePurpose::NewFile { dir, new_tab },
             label: "New file:".into(),
             input: LineInput::new(&today, true),
             error: None,
@@ -816,7 +833,7 @@ impl App {
         };
         let typed = p.input.text.trim_end().to_string();
         let result = match &p.purpose {
-            NamePurpose::NewFile { dir } => self.create_file(dir, &typed),
+            NamePurpose::NewFile { dir, new_tab } => self.create_file(dir, &typed, *new_tab),
             NamePurpose::NewFolder { dir } => self.create_folder(dir, &typed),
             NamePurpose::SaveAs { dir } => self.save_as(dir, &typed),
             NamePurpose::Rename { path, is_file } => self.rename(path, *is_file, &typed),
@@ -839,7 +856,12 @@ impl App {
         self.disk.stamp(p).ok().flatten().is_some()
     }
 
-    fn create_file(&mut self, dir: &Path, typed: &str) -> Result<Vec<Effect>, String> {
+    fn create_file(
+        &mut self,
+        dir: &Path,
+        typed: &str,
+        new_tab: bool,
+    ) -> Result<Vec<Effect>, String> {
         let name = names::new_file_name(typed)?;
         let path = dir.join(&name);
         if self.exists(&path) {
@@ -849,8 +871,12 @@ impl App {
             .write_new(&path, b"")
             .map_err(|e| format!("Could not make {name}: {e}"))?;
         let stamp = self.disk.stamp(&path).ok().flatten();
+        let doc = Document::from_bytes(Some(path), Vec::new(), stamp);
+        if new_tab {
+            return Ok(self.install_in_tab(doc, super::LoadTarget::NewTab));
+        }
         self.leave_document();
-        Ok(self.install(Document::from_bytes(Some(path), Vec::new(), stamp)))
+        Ok(self.install(doc))
     }
 
     fn create_folder(&mut self, dir: &Path, typed: &str) -> Result<Vec<Effect>, String> {
@@ -1066,7 +1092,7 @@ impl App {
             // as fit.
             let parts = [
                 format!("{} new file", self.shortcut("Ctrl+N")),
-                format!("{} new folder", self.shortcut("Ctrl+T")),
+                format!("{} new folder", self.shortcut("Ctrl+Shift+N")),
                 "F2 rename".to_string(),
                 "Delete to bin".to_string(),
                 "Type to filter".to_string(),

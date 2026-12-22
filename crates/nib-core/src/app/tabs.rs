@@ -16,6 +16,7 @@ use crate::document::{Document, SaveResult};
 use crate::input::Effect;
 use crate::listing::{Item, ListView, Sort};
 use crate::names;
+use crate::text::str_width;
 
 /// One tab.
 pub(super) enum Tab {
@@ -88,7 +89,7 @@ impl App {
 
     /// The current tab holds nothing worth keeping: an empty, untouched
     /// text with no file. Opening "in a new tab" then uses it instead.
-    fn current_is_blank(&self) -> bool {
+    pub(super) fn current_is_blank(&self) -> bool {
         self.doc.path().is_none() && !self.doc.is_dirty() && self.doc.editor.text().is_empty()
     }
 
@@ -490,6 +491,13 @@ impl App {
         }
     }
 
+    /// The tab bar's labels for `width` columns, each with whether it is
+    /// the current tab. Drawn as `| 1 | 2 - notes | 3 - plan | 4 |`.
+    pub(super) fn tab_bar(&self, width: usize) -> Vec<(String, bool)> {
+        let names: Vec<String> = (0..self.tabs.len()).map(|i| self.tab_name(i)).collect();
+        fit_tab_bar(&names, self.current, width)
+    }
+
     /// The menu's "Open tabs": every tab, Enter goes to it.
     pub(super) fn open_tab_list(&mut self) {
         let items: Vec<Item> = (0..self.tabs.len())
@@ -506,5 +514,129 @@ impl App {
         let mut view = ListView::new(items, Sort::Name);
         view.selected = self.current;
         self.screens.push(Screen::Tabs(view));
+    }
+}
+
+/// Fit the tab bar into `width` columns. Every tab is named if they fit;
+/// otherwise only the current and next tabs are, then only the current one,
+/// with the others as numbers. With too many tabs even for numbers, those
+/// furthest from the current one become `…`, and last of all the current
+/// name is shortened.
+fn fit_tab_bar(names: &[String], current: usize, width: usize) -> Vec<(String, bool)> {
+    let n = names.len();
+    let full = |i: usize| format!("{} - {}", i + 1, names[i]);
+    let label = |i: usize, named: bool| {
+        let text = if named { full(i) } else { (i + 1).to_string() };
+        (text, i == current)
+    };
+    // "| a | b |": each label takes its width plus three, and one more.
+    let total =
+        |labels: &[(String, bool)]| 1 + labels.iter().map(|(l, _)| str_width(l) + 3).sum::<usize>();
+    let next = (current + 1) % n;
+    let tries: [&dyn Fn(usize) -> bool; 3] =
+        [&|_| true, &|i| i == current || i == next, &|i| i == current];
+    for named in tries {
+        let labels: Vec<_> = (0..n).map(|i| label(i, named(i))).collect();
+        if total(&labels) <= width {
+            return labels;
+        }
+    }
+    // Show tabs lo..=hi, widening round the current one while they fit.
+    let window = |lo: usize, hi: usize| {
+        let mut v = Vec::new();
+        if lo > 0 {
+            v.push(("…".to_string(), false));
+        }
+        v.extend((lo..=hi).map(|i| label(i, i == current)));
+        if hi + 1 < n {
+            v.push(("…".to_string(), false));
+        }
+        v
+    };
+    let (mut lo, mut hi) = (current, current);
+    loop {
+        let mut grew = false;
+        if hi + 1 < n && total(&window(lo, hi + 1)) <= width {
+            hi += 1;
+            grew = true;
+        }
+        if lo > 0 && total(&window(lo - 1, hi)) <= width {
+            lo -= 1;
+            grew = true;
+        }
+        if !grew {
+            break;
+        }
+    }
+    let mut labels = window(lo, hi);
+    let over = total(&labels).saturating_sub(width);
+    if over > 0
+        && let Some((text, _)) = labels.iter_mut().find(|(_, cur)| *cur)
+    {
+        // Shorten the name, keeping the number.
+        let keep = str_width(text).saturating_sub(over + 1).max(1);
+        let mut short = String::new();
+        for c in text.chars() {
+            if str_width(&short) + str_width(&c.to_string()) > keep {
+                break;
+            }
+            short.push(c);
+        }
+        short.push('…');
+        *text = short;
+    }
+    labels
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fit_tab_bar;
+
+    fn bar(names: &[&str], current: usize, width: usize) -> String {
+        let names: Vec<String> = names.iter().map(|s| s.to_string()).collect();
+        let labels = fit_tab_bar(&names, current, width);
+        let mut s = String::from("|");
+        for (l, cur) in labels {
+            s += &if cur {
+                format!(" [{l}] |")
+            } else {
+                format!(" {l} |")
+            };
+        }
+        s
+    }
+
+    #[test]
+    fn names_every_tab_that_fits() {
+        assert_eq!(bar(&["a", "b", "c"], 1, 80), "| 1 - a | [2 - b] | 3 - c |");
+        assert_eq!(bar(&["notes"], 0, 80), "| [1 - notes] |");
+    }
+
+    #[test]
+    fn names_the_current_and_next_tabs_when_short_of_room() {
+        let names = ["one", "two", "three", "four", "five"];
+        assert_eq!(bar(&names, 1, 40), "| 1 | [2 - two] | 3 - three | 4 | 5 |");
+        // The last tab's next is the first.
+        assert_eq!(bar(&names, 4, 34), "| 1 - one | 2 | 3 | 4 | [5 - five] |");
+        assert_eq!(bar(&names, 1, 28), "| 1 | [2 - two] | 3 | 4 | 5 |");
+    }
+
+    #[test]
+    fn many_tabs_show_those_round_the_current_one() {
+        let names: Vec<String> = (1..=30).map(|i| format!("t{i}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let s = bar(&names, 14, 40);
+        assert!(s.starts_with("| … |") && s.ends_with("| … |"), "{s}");
+        assert!(s.contains("[15 - t15]"), "{s}");
+        // Two more for the brackets round the current tab.
+        assert!(s.chars().count() <= 42, "{s}");
+    }
+
+    #[test]
+    fn a_tight_fit_shortens_the_current_name() {
+        let s = bar(&["a long chapter name", "b"], 0, 20);
+        assert!(s.starts_with("| [1 - a long"), "{s}");
+        assert!(s.contains("…]"), "{s}");
+        assert!(s.chars().count() <= 22, "{s}");
     }
 }

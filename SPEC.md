@@ -100,9 +100,11 @@ There is one window and one screen at a time. Screens are drawn as text in the s
 
 ### Status bar (Ctrl+Shift+Space)
 
-Ctrl+Shift+Space cycles the bottom line: the status bar, then the open file's full path (or the writing folder's, with no file open; shortened from the left to fit), then nothing. Clicking the path line copies the full path, as does "Copy file path" in the menu.
+Ctrl+Shift+Space cycles the bottom line: the status bar, then the tabs, then the open file's full path (or the writing folder's, with no file open; shortened from the left to fit), then nothing. Clicking the path line copies the full path, as does "Copy file path" in the menu.
 
 One line at the bottom: `Stories / harbour    1,204 words    Saved    17:44` (the file's folder and name).
+
+The tabs line lists the open tabs, the current one highlighted: `| 1 - harbour | 2 - ideas | 3 - plan |`. When the names do not all fit, only the current and next tabs are named and the others show their numbers (`| 1 | 2 - harbour | 3 - ideas | 4 | 5 |`), then only the current one; with too many tabs even for numbers, those furthest from the current one become `…`.
 
 The save state is one of `Saved`, `Unsaved`, `Saving` or `Not saved`. `Not saved` means an error, and it always appears even when the bar is hidden.
 
@@ -111,9 +113,9 @@ The save state is one of `Saved`, `Unsaved`, `Saving` or `Not saved`. `Not saved
 ```
  > Keep writing
    Files                     Ctrl+O
-   Open tabs
+   Open tabs                 Ctrl+T
    New file                  Ctrl+N
-   New folder                Ctrl+T
+   New folder                Ctrl+Shift+N
    Save as new file...       Ctrl+Shift+S
    Find                      Ctrl+F
    Copy file path
@@ -129,7 +131,7 @@ Screens taller than the window (Settings, Keyboard shortcuts) scroll to keep the
 
 ### Files (Ctrl+O)
 
-Opens at the open file's folder (or the writing folder), with the folder's path from the writing folder at the top. "New file..." and "New folder..." are always the first two entries (hidden while filtering), and the selection starts on the first file or folder below them. An empty folder says "No files here yet." The bottom line lists the keys (Ctrl+N new file, Ctrl+T new folder, F2 rename, Delete to bin) as far as they fit.
+Opens at the open file's folder (or the writing folder), with the folder's path from the writing folder at the top. "New file..." and "New folder..." are always the first two entries (hidden while filtering), and the selection starts on the first file or folder below them. An empty folder says "No files here yet." The bottom line lists the keys (Ctrl+N new file, Ctrl+Shift+N new folder, F2 rename, Delete to bin) as far as they fit.
 
 ```
  Writing / Stories           newest first
@@ -142,7 +144,7 @@ Opens at the open file's folder (or the writing folder), with the folder's path 
 
 ### Settings
 
-Font, text size, theme, window opacity, italic shown as (underlined or slanted), column width, cursor blink, status bar on start, typewriter scrolling, autosave interval, writing folder. Left and Right change a value, and changes apply immediately.
+Font, text size, theme, window opacity, italic shown as (underlined or slanted), column width, cursor blink, status bar on start, typewriter scrolling, autosave interval, new file opens in (a new tab or this tab), writing folder. Left and Right change a value, and changes apply immediately.
 
 ### Rules for every list
 
@@ -159,16 +161,17 @@ Font, text size, theme, window opacity, italic shown as (underlined or slanted),
 | Key | Action |
 |---|---|
 | Esc | Open or close the menu, or go back (with a selection, the first Esc clears it) |
-| Ctrl+Shift+Space | Status bar, then file path, then nothing |
+| Ctrl+Shift+Space | Status bar, then tabs, then file path, then nothing |
 | Ctrl+L | Next screen theme |
 | Ctrl+O | Files |
-| Ctrl+N / Ctrl+T | New file / new folder |
+| Ctrl+N / Ctrl+Shift+N | New file / new folder. While writing, Ctrl+N shows a blank page for a new tab and asks for the name; Esc goes back. The setting "New file opens in: this tab" keeps it in the current tab. |
 | Ctrl+S | Save now |
 | Ctrl+Shift+S | Save as a new file: asks for a name (suggesting "name copy"), writes the text there and carries on in the new file. The old file keeps what it last saved. Never overwrites an existing file. |
 | Ctrl+= / Ctrl+- | Larger / smaller text |
 | F11 | Full screen |
 | F1 | Keyboard shortcuts |
 | Ctrl+Q | Save and quit |
+| Ctrl+T | Open tabs (again to go back) |
 | Ctrl+1 to Ctrl+9, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+W | Tabs (section 12, milestone 7) |
 | Arrows | Move; Up and Down follow wrapped lines and remember the column |
 | Ctrl+Left / Right | Move by word |
@@ -294,7 +297,7 @@ Stop after each one, summarise what works, and wait for the user to try it.
 4. **Folders and files.** First run, menu, the file browser, create, rename, delete.
 5. **Markdown.** Styling and typing help.
 6. **Finish.** Settings, themes, second font, performance measurements, Windows release build, Linux build, README.
-7. **Tabs** (after version 1). Several documents open at once, one per tab, each with its own cursor, undo history, recovery copy and saving as in section 7. Opening a file from a list opens it in the current tab, or switches to its tab if it is already open; Ctrl+Enter in a file list opens it in a new tab. Ctrl+1 to Ctrl+9 go to tab 1 to 9 (Ctrl+9 is always the last tab), Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous tab, and Ctrl+W closes the current tab (saving first, as when quitting). To keep the writing screen text-only, there is no tab strip: switching shows the tab's number and name on the bottom line for a moment (`2/3  chapter-02`), the status bar includes the tab number, and the menu gains "Open tabs" listing them. Reopen the same tabs on the next start. Background tabs keep autosaving and retrying failed saves; changes made elsewhere are checked when a tab is shown again. Tabs reopened from last time are read only when first shown, so starting does not download every file. A file given on the command line opens in a new tab (or its tab). Closing the last tab leaves an empty text and opens Files. *Done.*
+7. **Tabs** (after version 1). Several documents open at once, one per tab, each with its own cursor, undo history, recovery copy and saving as in section 7. Opening a file from a list opens it in the current tab, or switches to its tab if it is already open; Ctrl+Enter in a file list opens it in a new tab. Ctrl+1 to Ctrl+9 go to tab 1 to 9 (Ctrl+9 is always the last tab), Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous tab, and Ctrl+W closes the current tab (saving first, as when quitting). To keep the writing screen text-only, tabs show only when asked for: the bottom line can list them (Ctrl+Shift+Space, section 4), switching shows the tab's number and name on the bottom line for a moment (`2/3  chapter-02`), the status bar includes the tab number, and the menu gains "Open tabs" (Ctrl+T) listing them. Reopen the same tabs on the next start. Background tabs keep autosaving and retrying failed saves; changes made elsewhere are checked when a tab is shown again. Tabs reopened from last time are read only when first shown, so starting does not download every file. A file given on the command line opens in a new tab (or its tab). Closing the last tab leaves an empty text and opens Files. *Done.*
 
 **Version 1 is done when** the user can start the app, choose a folder, create a folder and a file, write with Markdown styling, switch files, and quit, all without the mouse, and the same text then opens correctly in Obsidian or Typora.
 

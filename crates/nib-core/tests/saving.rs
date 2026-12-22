@@ -630,7 +630,10 @@ fn status_bar_shows_place_words_state_and_time() {
     assert_eq!(bottom, "Writing / a    3 words    Saved    17:44");
     keys(&mut app, 0, "<C-End> four");
     assert!(screen(&app).contains("4 words    Unsaved"));
-    // Next: the file's full path, then nothing.
+    // Next: the tabs, then the file's full path, then nothing.
+    keys(&mut app, 0, "<C-S-Space>");
+    let bottom = screen(&app).lines().last().unwrap().trim().to_string();
+    assert!(bottom.starts_with("| 1 - a |"), "{bottom}");
     keys(&mut app, 0, "<C-S-Space>");
     let bottom = screen(&app).lines().last().unwrap().trim().to_string();
     assert!(!bottom.contains("words"));

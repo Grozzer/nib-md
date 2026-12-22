@@ -103,16 +103,19 @@ pub enum BottomLine {
     Hidden,
     /// Folder / file, words, save state, time.
     Status,
+    /// The open tabs: `| 1 | 2 - notes | 3 - plan | 4 |`.
+    Tabs,
     /// The open file's full path (or the writing folder's).
     Path,
 }
 
 impl BottomLine {
-    /// Ctrl+Shift+Space: status bar, then path, then nothing.
+    /// Ctrl+Shift+Space: status bar, then tabs, then path, then nothing.
     fn next(self) -> Self {
         match self {
             BottomLine::Hidden => BottomLine::Status,
-            BottomLine::Status => BottomLine::Path,
+            BottomLine::Status => BottomLine::Tabs,
+            BottomLine::Tabs => BottomLine::Path,
             BottomLine::Path => BottomLine::Hidden,
         }
     }
@@ -606,14 +609,25 @@ impl App {
                 self.open_files();
                 Vec::new()
             }
+            (Char('n'), true) => {
+                self.find = None;
+                self.ask_new_folder();
+                Vec::new()
+            }
             (Char('n'), _) => {
                 self.find = None;
                 self.ask_new_file();
                 Vec::new()
             }
-            (Char('t'), _) => {
+            (Char('t'), _) if !opening => {
                 self.find = None;
-                self.ask_new_folder();
+                // Ctrl+T again goes back.
+                if matches!(self.screens.last(), Some(Screen::Tabs(_))) {
+                    self.screens.pop();
+                } else {
+                    self.screens.clear();
+                    self.open_tab_list();
+                }
                 Vec::new()
             }
             (Char('s'), true) => {
@@ -1175,6 +1189,14 @@ impl App {
         let right = area.left + area.width;
         match self.screens.last() {
             Some(screen) => self.draw_screen(&mut grid, screen),
+            // Naming a file for a new tab: show the new, blank page.
+            None if matches!(
+                &self.name_prompt,
+                Some(files::NamePrompt {
+                    purpose: files::NamePurpose::NewFile { new_tab: true, .. },
+                    ..
+                })
+            ) => {}
             None => self.doc.editor.draw(&mut grid, area.left, area.top),
         }
         if let Some(p) = &self.prompt {
@@ -1213,6 +1235,35 @@ impl App {
             return grid;
         }
         let state = self.save_state();
+        if self.notice.is_none() && self.bottom_line == BottomLine::Tabs {
+            // Leave room for "Not saved" on the right.
+            let room = match state {
+                SaveState::NotSaved => area.width.saturating_sub(state.label().len() + 1),
+                _ => area.width,
+            };
+            let mut x = area.left;
+            for (i, (label, current)) in self.tab_bar(room).iter().enumerate() {
+                let bar = if i == 0 { "| " } else { " | " };
+                x = grid.put_str(x, bottom, bar, right, Style::DIM);
+                let style = if *current {
+                    Style {
+                        code: true,
+                        bold: true,
+                        ..Style::default()
+                    }
+                } else {
+                    Style::DIM
+                };
+                x = grid.put_str(x, bottom, label, right, style);
+            }
+            x = grid.put_str(x, bottom, " |", right, Style::DIM);
+            if state == SaveState::NotSaved {
+                let label = state.label();
+                let at = right.saturating_sub(label.len()).max(x + 1);
+                grid.put_str(at, bottom, label, right, Style::default());
+            }
+            return grid;
+        }
         let left = if let Some(n) = &self.notice {
             Some(n.clone())
         } else if self.bottom_line == BottomLine::Status {
@@ -1373,7 +1424,7 @@ mod tests {
             vec![
                 Effect::SetTextSize(28),
                 Effect::WriteConfig {
-                    text: "text_size = 2\ncolumn_width = \"full\"\nfont = \"Departure Mono\"\nautosave_seconds = 30\nstatus_bar = false\ntheme = \"Sand\"\nitalic = \"underline\"\ncursor_blink = false\ntypewriter = false\nopacity = 100\n"
+                    text: "text_size = 2\ncolumn_width = \"full\"\nfont = \"Departure Mono\"\nautosave_seconds = 30\nstatus_bar = false\ntheme = \"Sand\"\nitalic = \"underline\"\ncursor_blink = false\ntypewriter = false\nopacity = 100\nnew_file_in_new_tab = true\n"
                         .into(),
                     keep_broken_copy: false
                 },
@@ -1411,7 +1462,7 @@ mod tests {
         // Changing a setting replaces the broken file, keeping a copy first.
         let effects = app.handle(Input::Key(KeyPress::ctrl(Key::Char('-'))), Now::default());
         assert!(effects.contains(&Effect::WriteConfig {
-            text: "text_size = 1\ncolumn_width = \"full\"\nfont = \"Departure Mono\"\nautosave_seconds = 30\nstatus_bar = false\ntheme = \"Sand\"\nitalic = \"underline\"\ncursor_blink = false\ntypewriter = false\nopacity = 100\n".into(),
+            text: "text_size = 1\ncolumn_width = \"full\"\nfont = \"Departure Mono\"\nautosave_seconds = 30\nstatus_bar = false\ntheme = \"Sand\"\nitalic = \"underline\"\ncursor_blink = false\ntypewriter = false\nopacity = 100\nnew_file_in_new_tab = true\n".into(),
             keep_broken_copy: true
         }));
     }

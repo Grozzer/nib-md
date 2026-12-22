@@ -19,10 +19,11 @@ pub enum Row {
     StatusBar,
     Typewriter,
     Autosave,
+    NewFileTab,
     WritingFolder,
 }
 
-pub const ROWS: [Row; 11] = [
+pub const ROWS: [Row; 12] = [
     Row::Font,
     Row::TextSize,
     Row::Theme,
@@ -33,6 +34,7 @@ pub const ROWS: [Row; 11] = [
     Row::StatusBar,
     Row::Typewriter,
     Row::Autosave,
+    Row::NewFileTab,
     Row::WritingFolder,
 ];
 
@@ -64,6 +66,7 @@ impl Row {
             Row::StatusBar => "Status bar on start",
             Row::Typewriter => "Typewriter scrolling",
             Row::Autosave => "Save to the file after",
+            Row::NewFileTab => "New file opens in",
             Row::WritingFolder => "Writing folder",
         }
     }
@@ -112,6 +115,10 @@ impl App {
             Row::StatusBar => on_off(s.status_bar),
             Row::Typewriter => on_off(s.typewriter),
             Row::Autosave => seconds(s.autosave_seconds),
+            Row::NewFileTab => match s.new_file_in_new_tab {
+                true => "A new tab".into(),
+                false => "This tab".into(),
+            },
             Row::WritingFolder => match &self.state.library {
                 Some(p) => p.to_string_lossy().into_owned(),
                 None => "Not chosen".into(),
@@ -185,6 +192,7 @@ impl App {
                 let i = nearest(&AUTOSAVE, s.autosave_seconds);
                 s.autosave_seconds = step(&AUTOSAVE, i, delta);
             }
+            Row::NewFileTab => s.new_file_in_new_tab = !s.new_file_in_new_tab,
             Row::WritingFolder => return vec![Effect::PickFolder],
         }
         self.layout();

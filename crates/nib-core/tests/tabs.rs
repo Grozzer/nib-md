@@ -372,3 +372,73 @@ fn tabs_load_off_the_ui_thread_and_esc_cancels_without_changing_tabs() {
     keys(&mut app, "<C-1>");
     assert!(matches!(app.screens().last(), Some(Screen::Opening { .. })));
 }
+
+#[test]
+fn ctrl_t_shows_the_open_tabs_and_again_goes_back() {
+    let t = TempDir::new();
+    let mut app = t.with_tabs(&["b", "c"]);
+    keys(&mut app, "<C-t>");
+    assert!(matches!(app.screens().last(), Some(Screen::Tabs(_))));
+    assert!(screen(&app).contains("Open tabs"));
+    keys(&mut app, "<C-t>");
+    assert!(app.screens().is_empty());
+    keys(&mut app, "<C-t><Up><Enter>");
+    assert_eq!(name(&app), "b");
+}
+
+#[test]
+fn the_tab_bar_names_the_current_and_next_tabs() {
+    let t = TempDir::new();
+    let mut app = t.with_tabs(&["b", "c"]);
+    keys(&mut app, "<C-2><C-S-Space><C-S-Space>x<BS>");
+    let bottom = screen(&app).lines().last().unwrap().trim().to_string();
+    assert_eq!(bottom, "| 1 - a | 2 - b | 3 - c |");
+    // The current tab stands out.
+    let grid = app.view(COLS, ROWS);
+    let row = ROWS - 1;
+    let x = (0..COLS)
+        .find(|&x| grid.cell(x, row).text == "2" && grid.cell(x + 2, row).text == "-")
+        .unwrap();
+    assert!(grid.cell(x, row).style.code && grid.cell(x, row).style.bold);
+    assert!(grid.cell(x - 4, row).style.dim, "other tabs are dim");
+    // Too narrow for every name: only the current and next are named.
+    let narrow = app.view(24, ROWS).to_text();
+    let bottom = narrow.lines().last().unwrap().trim().to_string();
+    assert_eq!(bottom, "| 1 | 2 - b | 3 - c |");
+}
+
+#[test]
+fn ctrl_n_while_writing_names_a_new_file_in_a_new_tab() {
+    let t = TempDir::new();
+    let mut app = t.with_tabs(&[]);
+    keys(&mut app, "<C-End> more<C-n>");
+    let s = screen(&app);
+    assert!(s.contains("New file:"), "{s}");
+    assert!(!s.contains("alpha"), "a blank page for the new tab: {s}");
+    // Esc goes back to the text.
+    keys(&mut app, "<Esc>");
+    assert!(screen(&app).contains("alpha more"));
+    assert_eq!(app.tab_count(), 1);
+    keys(&mut app, "<C-n>chapter<Enter>");
+    assert_eq!((app.tab_count(), app.current_tab()), (2, 1));
+    assert_eq!(name(&app), "chapter");
+    assert_eq!(fs::read_to_string(t.file("chapter")).unwrap(), "");
+    assert_eq!(t.read("a"), "alpha more", "the old tab was saved");
+    keys(&mut app, "<C-1>");
+    assert_eq!(app.text(), "alpha more");
+}
+
+#[test]
+fn the_setting_can_keep_new_files_in_this_tab() {
+    let t = TempDir::new();
+    let mut app = t.with_tabs(&[]);
+    app.load_config(Some("new_file_in_new_tab = false"));
+    keys(&mut app, "<C-n>");
+    assert!(
+        screen(&app).contains("alpha"),
+        "the text stays behind the prompt"
+    );
+    keys(&mut app, "chapter<Enter>");
+    assert_eq!(app.tab_count(), 1);
+    assert_eq!(name(&app), "chapter");
+}
