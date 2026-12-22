@@ -151,6 +151,14 @@ mod tests {
     }
 
     #[test]
+    fn ctrl_shift_slash_reaches_the_core() {
+        assert_eq!(
+            ev(KeyCode::Char('?'), CTRL | SHIFT),
+            key(Key::Char('?'), true, true)
+        );
+    }
+
+    #[test]
     fn altgr_types() {
         assert_eq!(
             ev(KeyCode::Char('@'), CTRL | ALT),

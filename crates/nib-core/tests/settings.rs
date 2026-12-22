@@ -315,3 +315,13 @@ fn a_terminal_lists_the_alt_keys() {
     );
     assert!(!s.contains("Larger / smaller text"));
 }
+
+#[test]
+fn ctrl_shift_slash_also_cycles_the_bottom_line() {
+    let mut a = app("one two");
+    // Shift+/ arrives as '?' on most layouts, or as '/' with Shift.
+    keys(&mut a, "<C-S-?>");
+    assert!(screen(&a).contains("2 words"), "{}", screen(&a));
+    keys(&mut a, "<C-S-/>");
+    assert!(screen(&a).contains("| 1 - Untitled |"), "{}", screen(&a));
+}

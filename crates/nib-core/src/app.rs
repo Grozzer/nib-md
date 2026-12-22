@@ -655,7 +655,9 @@ impl App {
                 self.after_save(r, true)
             }
             (Char('q'), _) => self.quit(),
-            (Space, true) => {
+            // Ctrl+Shift+/ too: some terminals keep Ctrl+Shift+Space for
+            // themselves. Shift+/ arrives as '?' on most layouts.
+            (Space, true) | (Char('/' | '?'), true) => {
                 self.bottom_line = self.bottom_line.next();
                 Vec::new()
             }

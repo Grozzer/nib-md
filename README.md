@@ -43,7 +43,7 @@ Nib has been built and run on Windows 11. Its code compiles for 64-bit ARM Linux
 | Ctrl+G / Ctrl+Shift+G | Next / previous match |
 | Ctrl+S | Save now |
 | Ctrl+Shift+S | Save as a new file in the same folder, then carry on writing in it (the old file keeps what it last saved) |
-| Ctrl+Shift+Space | Status bar, then tabs, then file path (click it to copy), then nothing |
+| Ctrl+Shift+Space or Ctrl+Shift+/ | Status bar, then tabs, then file path (click it to copy), then nothing |
 | Ctrl+= / Ctrl+- | Larger / smaller text |
 | Ctrl+L | Next colour theme (Sand, Paper, Moss, Night, Phosphor, CRT) |
 | F11 | Full screen |
@@ -165,7 +165,7 @@ and run `target/release/nib-term [file or folder]` (about 1.5 MB). It needs none
 |---|---|
 | Alt+letter | Ctrl+Shift+letter: Alt+S save as, Alt+N new folder, Alt+G previous match |
 | Alt+I | Italic (in a terminal Ctrl+I is Tab) |
-| Alt+Space | Ctrl+Shift+Space: status bar, tabs, path |
+| Alt+Space | Ctrl+Shift+Space: status bar, tabs, path. Windows consoles keep Alt+Space (and Windows Terminal keeps Ctrl+Shift+Space) for themselves; use Ctrl+Shift+/ there |
 | Alt+Enter | Ctrl+Enter: new tab from Files, tick a task |
 | Alt+1 to Alt+9 | Go to a tab |
 | Alt+. / Alt+, (or Ctrl+Page Down / Up) | Next / previous tab |

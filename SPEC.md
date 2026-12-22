@@ -103,7 +103,7 @@ There is one window and one screen at a time. Screens are drawn as text in the s
 
 ### Status bar (Ctrl+Shift+Space)
 
-Ctrl+Shift+Space cycles the bottom line: the status bar, then the tabs, then the open file's full path (or the writing folder's, with no file open; shortened from the left to fit), then nothing. Clicking the path line copies the full path, as does "Copy file path" in the menu.
+Ctrl+Shift+Space (or Ctrl+Shift+/, for terminals that keep Ctrl+Shift+Space for themselves) cycles the bottom line: the status bar, then the tabs, then the open file's full path (or the writing folder's, with no file open; shortened from the left to fit), then nothing. Clicking the path line copies the full path, as does "Copy file path" in the menu.
 
 One line at the bottom: `Stories / harbour    1,204 words    Saved    17:44` (the file's folder and name).
 
@@ -164,7 +164,7 @@ Font, text size, theme, window opacity, italic shown as (underlined or slanted),
 | Key | Action |
 |---|---|
 | Esc | Open or close the menu, or go back (with a selection, the first Esc clears it) |
-| Ctrl+Shift+Space | Status bar, then tabs, then file path, then nothing |
+| Ctrl+Shift+Space or Ctrl+Shift+/ | Status bar, then tabs, then file path, then nothing |
 | Ctrl+L | Next screen theme |
 | Ctrl+O | Files |
 | Ctrl+N / Ctrl+Shift+N | New file / new folder. While writing, Ctrl+N shows a blank page for a new tab and asks for the name; Esc goes back. The setting "New file opens in: this tab" keeps it in the current tab. |

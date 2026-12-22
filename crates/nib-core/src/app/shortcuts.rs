@@ -112,6 +112,10 @@ impl App {
                 s("Ctrl+Shift+Space"),
                 "Status bar, then tabs, then file path (click it to copy), then nothing",
             ),
+            K(
+                s("Ctrl+Shift+/"),
+                "The same, where Ctrl+Shift+Space is taken",
+            ),
             K(s("Ctrl+= / Ctrl+-"), "Larger / smaller text"),
             K(s("Ctrl+L"), "Next colour theme"),
             K(pick("Cmd+Ctrl+F", "F11"), "Full screen"),
@@ -129,7 +133,10 @@ impl App {
                     "Ctrl+Shift+letter (Alt+S save as, Alt+N new folder)",
                 ),
                 K("Alt+I".into(), "Italic (Ctrl+I is Tab in a terminal)"),
-                K("Alt+Space".into(), "Ctrl+Shift+Space"),
+                K(
+                    "Alt+Space".into(),
+                    "Ctrl+Shift+Space (where the window allows)",
+                ),
                 K("Alt+Enter".into(), "Ctrl+Enter"),
                 K("Alt+1 to Alt+9".into(), "Ctrl+1 to Ctrl+9"),
                 K(
