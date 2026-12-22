@@ -32,7 +32,7 @@ On Linux (including Raspberry Pi OS) you also need the windowing and folder-pick
 | Ctrl+F | Find (Enter stays at the match, Esc goes back) |
 | Ctrl+G / Ctrl+Shift+G | Next / previous match |
 | Ctrl+S | Save now |
-| Ctrl+Shift+Space | Show or hide the status bar |
+| Ctrl+Shift+Space | Status bar, then file path, then nothing |
 | Ctrl+= / Ctrl+- | Larger / smaller text |
 | F11 | Full screen |
 | Ctrl+Q | Save and quit |
@@ -48,7 +48,7 @@ Nib browses your **writing folder** (for example `OneDrive\Writing`): ordinary f
 | Key | Action |
 |---|---|
 | Esc | Open the menu (with a selection, the first Esc clears it). "Change writing folder..." is in the menu. |
-| Ctrl+O | Files (opens at the open file's folder) |
+| Ctrl+O | Files (opens at the open file's folder; "New file..." and "New folder..." are at the top) |
 | Ctrl+N | New file, named with today's date (type to replace it) |
 | Ctrl+T | New folder |
 

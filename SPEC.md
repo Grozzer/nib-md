@@ -97,7 +97,9 @@ There is one window and one screen at a time. Screens are drawn as text in the s
 - Soft wrap at word boundaries. By default the text uses the full width of the window (less the margins). The `column_width` setting (`"full"`, or a number of characters from 20 up, such as 64) limits the text column and centres it in wider windows.
 - Keep at least one line visible above and below the cursor when possible.
 
-### Status bar (Ctrl+Shift+Space toggles it)
+### Status bar (Ctrl+Shift+Space)
+
+Ctrl+Shift+Space cycles the bottom line: the status bar, then the open file's full path (or the writing folder's, with no file open; shortened from the left to fit), then nothing.
 
 One line at the bottom: `Stories / harbour    1,204 words    Saved    17:44` (the file's folder and name).
 
@@ -118,10 +120,12 @@ The save state is one of `Saved`, `Unsaved`, `Saving` or `Not saved`. `Not saved
 
 ### Files (Ctrl+O)
 
-Opens at the open file's folder (or the writing folder), with the folder's path from the writing folder at the top.
+Opens at the open file's folder (or the writing folder), with the folder's path from the writing folder at the top. "New file..." and "New folder..." are always the first two entries (hidden while filtering), and the selection starts on the first file or folder below them. An empty folder says "No files here yet." The bottom line lists the keys (Ctrl+N new file, Ctrl+T new folder, F2 rename, Delete to bin) as far as they fit.
 
 ```
  Writing / Stories           newest first
+   New file...
+   New folder...
  > harbour                          today
    Drafts /                     yesterday
    ideas                           12 Dec
@@ -146,7 +150,7 @@ Font, text size, theme, column width, cursor blink, status bar on start, typewri
 | Key | Action |
 |---|---|
 | Esc | Open or close the menu, or go back (with a selection, the first Esc clears it) |
-| Ctrl+Shift+Space | Show or hide the status bar |
+| Ctrl+Shift+Space | Status bar, then file path, then nothing |
 | Ctrl+L | Next screen theme |
 | Ctrl+O | Files |
 | Ctrl+N / Ctrl+T | New file / new folder |

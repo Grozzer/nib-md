@@ -630,7 +630,14 @@ fn status_bar_shows_place_words_state_and_time() {
     assert_eq!(bottom, "Writing / a    3 words    Saved    17:44");
     keys(&mut app, 0, "<C-End> four");
     assert!(screen(&app).contains("4 words    Unsaved"));
+    // Next: the file's full path, then nothing.
     keys(&mut app, 0, "<C-S-Space>");
+    let bottom = screen(&app).lines().last().unwrap().trim().to_string();
+    assert!(!bottom.contains("words"));
+    assert!(bottom.ends_with("a.md"), "{bottom}");
+    assert!(bottom.contains("Writing"));
+    keys(&mut app, 0, "<C-S-Space>");
+    assert!(!screen(&app).contains("a.md"));
     assert!(!screen(&app).contains("words"));
 }
 
@@ -682,4 +689,18 @@ fn ctrl_space_alone_does_not_toggle_the_status_bar() {
     let mut app = s.app(0);
     keys(&mut app, 0, "<C-Space>");
     assert!(!screen(&app).contains("word"));
+}
+
+#[test]
+fn a_long_path_is_shortened_from_the_left() {
+    let s = Setup::new(b"x");
+    let mut app = s.app(0);
+    keys(&mut app, 0, "<C-S-Space><C-S-Space>");
+    let full = s.file.to_string_lossy().into_owned();
+    let line = app.path_line(12);
+    assert_eq!(line.chars().count(), 12);
+    assert!(
+        line.starts_with('…') && full.ends_with(&line[line.char_indices().nth(1).unwrap().0..])
+    );
+    assert_eq!(app.path_line(1000), full);
 }

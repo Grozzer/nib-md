@@ -325,9 +325,16 @@ impl App {
     }
 
     fn push_files(&mut self, root: PathBuf, dir: PathBuf) {
-        match listing::folder_items(self.disk.as_mut(), &dir) {
+        match browser_items(self.disk.as_mut(), &dir) {
             Ok(items) => {
                 let mut view = ListView::new(items, self.sort);
+                // Start on the open file, else the first file or folder; the
+                // "New file..." entries sit just above.
+                let first_real = view
+                    .visible()
+                    .iter()
+                    .position(|i| !matches!(i.kind, ItemKind::Create(_)));
+                view.selected = first_real.unwrap_or(0);
                 view.select_path(self.doc.path());
                 self.screens
                     .push(Screen::Files(FileList { root, dir, view }));
@@ -354,7 +361,7 @@ impl App {
         for i in 0..self.screens.len() {
             if let Screen::Files(f) = &self.screens[i] {
                 let dir = f.dir.clone();
-                let items = listing::folder_items(self.disk.as_mut(), &dir).unwrap_or_default();
+                let items = browser_items(self.disk.as_mut(), &dir).unwrap_or_default();
                 if let Screen::Files(f) = &mut self.screens[i] {
                     f.view.refresh(items);
                 }
@@ -476,6 +483,14 @@ impl App {
     fn choose_item(&mut self, item: Item, right: bool) -> Vec<Effect> {
         match (item.kind, item.path) {
             (ItemKind::Action(i), _) if !right => self.menu_action(i),
+            (ItemKind::Create(0), _) if !right => {
+                self.ask_new_file();
+                Vec::new()
+            }
+            (ItemKind::Create(_), _) if !right => {
+                self.ask_new_folder();
+                Vec::new()
+            }
             (ItemKind::File, Some(p)) if !right => self.open_file(p),
             (ItemKind::Folder, Some(p)) => {
                 self.show_folder(p);
@@ -811,7 +826,7 @@ impl App {
                         title.push_str(&c.as_os_str().to_string_lossy());
                     }
                 }
-                let empty = format!("No files yet. {} makes one.", self.shortcut("Ctrl+N"));
+                let empty = "No files here yet.".to_string();
                 self.draw_list(
                     grid,
                     Some((&title, f.view.sort)),
@@ -842,7 +857,7 @@ impl App {
         let items = view.visible();
         let bottom = grid.rows.saturating_sub(1);
         let space = bottom.saturating_sub(first_row + 1).max(1);
-        if items.is_empty() {
+        if items.is_empty() && !view.filter.is_empty() {
             let msg = if view.filter.is_empty() {
                 empty.to_string()
             } else {
@@ -873,6 +888,13 @@ impl App {
             );
             grid.put_str(note_x, row, &note, right, Style::DIM);
         }
+        // A folder with nothing in it yet says so under the "New file..."
+        // entries.
+        let only_create =
+            !items.is_empty() && items.iter().all(|i| matches!(i.kind, ItemKind::Create(_)));
+        if only_create && items.len() < space {
+            grid.put_str(left, first_row + items.len() + 1, empty, right, Style::DIM);
+        }
         if !view.filter.is_empty() {
             grid.put_str(
                 left,
@@ -881,6 +903,29 @@ impl App {
                 right,
                 Style::DIM,
             );
+        } else if header.is_some() {
+            // The browser: say what the keys do, most useful first, as many
+            // as fit.
+            let parts = [
+                format!("{} new file", self.shortcut("Ctrl+N")),
+                format!("{} new folder", self.shortcut("Ctrl+T")),
+                "F2 rename".to_string(),
+                "Delete to bin".to_string(),
+                "Type to filter".to_string(),
+            ];
+            let mut hint = String::new();
+            for p in parts {
+                let next = if hint.is_empty() {
+                    p
+                } else {
+                    format!("{hint}   {p}")
+                };
+                if crate::text::str_width(&next) > right - left {
+                    break;
+                }
+                hint = next;
+            }
+            grid.put_str(left, bottom, &hint, right, Style::DIM);
         }
     }
 
@@ -936,6 +981,22 @@ fn list_nav(view: &mut ListView, k: KeyPress, page: isize) -> bool {
         _ => return false,
     }
     true
+}
+
+/// "New file..." and "New folder..." first, then the folder's files and
+/// subfolders.
+fn browser_items(disk: &mut dyn crate::disk::Disk, dir: &Path) -> io::Result<Vec<Item>> {
+    let mut items = listing::folder_items(disk, dir)?;
+    for (i, label) in ["New file...", "New folder..."].iter().enumerate() {
+        items.push(Item {
+            label: (*label).into(),
+            path: None,
+            kind: ItemKind::Create(i),
+            modified: None,
+            note: String::new(),
+        });
+    }
+    Ok(items)
 }
 
 fn file_name(p: &Path) -> String {

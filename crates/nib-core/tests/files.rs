@@ -227,7 +227,7 @@ fn list(app: &App) -> Vec<String> {
                 None => l.to_string(),
             }
         })
-        .filter(|l| !l.is_empty())
+        .filter(|l| !l.is_empty() && l != "New file..." && l != "New folder...")
         .collect()
 }
 
@@ -359,7 +359,7 @@ fn left_and_right_move_between_folders_never_above_the_writing_folder() {
     let mut app = s.in_stories();
     keys(&mut app, "Drafts<Right>");
     assert!(title(&app).contains("Writing / Stories / Drafts"));
-    assert!(screen(&app).contains("No files yet. Ctrl+N makes one."));
+    assert!(screen(&app).contains("No files here yet."));
     keys(&mut app, "<Left>");
     assert!(
         selected_line(&app).contains("Drafts /"),
@@ -519,7 +519,7 @@ fn new_folder_is_made_in_the_folder_on_screen_and_shown() {
     keys(&mut app, "Poems<Enter>");
     assert!(s.stories().join("Poems").is_dir());
     assert!(title(&app).contains("Writing / Stories / Poems"));
-    assert!(screen(&app).contains("No files yet. Ctrl+N makes one."));
+    assert!(screen(&app).contains("No files here yet."));
     keys(&mut app, "<C-n>first<Enter>");
     assert!(s.stories().join("Poems").join("first.md").exists());
 }
@@ -579,7 +579,7 @@ fn renaming_keeps_other_extensions_and_allows_a_change_of_case() {
     let mut app = s.in_stories();
     keys(&mut app, "<End><F2>jottings<Enter>");
     assert!(s.stories().join("jottings.txt").exists());
-    keys(&mut app, "<Home><F2>Harbour<Enter>");
+    keys(&mut app, "<Home><Down><Down><F2>Harbour<Enter>");
     let names: Vec<String> = fs::read_dir(s.stories())
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -682,4 +682,48 @@ fn quitting_from_a_list_still_saves() {
         fs::read_to_string(s.stories().join("harbour.md")).unwrap(),
         "The harbour.?"
     );
+}
+
+// ----- making files from the browser -----
+
+#[test]
+fn the_browser_offers_new_file_and_new_folder_at_the_top() {
+    let s = Setup::new();
+    let mut app = s.app();
+    app.start(None, Now::at(0));
+    app.handle(Input::FolderPicked(Some(s.writing.clone())), Now::at(0));
+    let text = screen(&app);
+    let rows: Vec<&str> = text.lines().collect();
+    assert!(rows[3].contains("New file..."), "{text}");
+    assert!(rows[4].contains("New folder..."));
+    // The selection starts on the first real entry, so opening is one Enter.
+    assert!(!selected_line(&app).contains("New "));
+    assert!(text.lines().last().unwrap().contains("Ctrl+N new file"));
+    keys(&mut app, "<Home><Enter>");
+    assert!(screen(&app).contains("New file: 2026-12-21"));
+    keys(&mut app, "first draft<Enter>");
+    assert!(s.writing.join("first draft.md").exists());
+    keys(&mut app, "<C-o><Home><Down><Enter>Notes<Enter>");
+    assert!(s.writing.join("Notes").is_dir());
+}
+
+#[test]
+fn an_empty_folder_says_so_under_the_new_entries() {
+    let s = Setup::new();
+    let mut app = s.in_stories();
+    keys(&mut app, "Drafts<Right>");
+    let text = screen(&app);
+    assert!(text.contains("New file..."));
+    assert!(text.contains("No files here yet."));
+    assert!(selected_line(&app).contains("New file..."));
+    keys(&mut app, "<Enter><Enter>");
+    assert!(s.stories().join("Drafts").join("2026-12-21.md").exists());
+}
+
+#[test]
+fn filtering_hides_the_new_entries() {
+    let s = Setup::new();
+    let mut app = s.in_stories();
+    keys(&mut app, "new");
+    assert!(!screen(&app).contains("New file..."));
 }

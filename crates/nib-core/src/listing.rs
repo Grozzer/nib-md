@@ -12,6 +12,9 @@ use crate::names;
 pub enum ItemKind {
     File,
     Folder,
+    /// "New file..." or "New folder..." at the top of the browser (0 or 1).
+    /// Hidden while filtering.
+    Create(usize),
     /// A menu entry; the number says which.
     Action(usize),
 }
@@ -35,10 +38,6 @@ impl Item {
             modified: None,
             note,
         }
-    }
-
-    fn sortable(&self) -> bool {
-        matches!(self.kind, ItemKind::File | ItemKind::Folder)
     }
 }
 
@@ -91,23 +90,32 @@ pub fn folder_items(disk: &mut dyn Disk, dir: &Path) -> io::Result<Vec<Item>> {
     Ok(out)
 }
 
-/// Sort files and folders together; other entries keep their order at the end.
+/// Sort files and folders together. "New file..." entries stay first and menu
+/// entries keep their order.
 pub fn sort_items(items: &mut [Item], sort: Sort) {
-    let split = items.iter().take_while(|i| i.sortable()).count();
-    let (sortable, _) = items.split_at_mut(split);
-    match sort {
-        Sort::Newest => sortable.sort_by(|a, b| {
-            b.modified
-                .cmp(&a.modified)
-                .then_with(|| a.label.to_lowercase().cmp(&b.label.to_lowercase()))
-        }),
-        Sort::Name => sortable.sort_by(|a, b| {
-            a.label
-                .to_lowercase()
-                .cmp(&b.label.to_lowercase())
-                .then_with(|| a.label.cmp(&b.label))
-        }),
-    }
+    let rank = |i: &Item| match i.kind {
+        ItemKind::Create(_) => 0,
+        ItemKind::File | ItemKind::Folder => 1,
+        ItemKind::Action(_) => 2,
+    };
+    items.sort_by(|a, b| {
+        rank(a).cmp(&rank(b)).then_with(|| {
+            if rank(a) != 1 {
+                return std::cmp::Ordering::Equal;
+            }
+            match sort {
+                Sort::Newest => b
+                    .modified
+                    .cmp(&a.modified)
+                    .then_with(|| a.label.to_lowercase().cmp(&b.label.to_lowercase())),
+                Sort::Name => a
+                    .label
+                    .to_lowercase()
+                    .cmp(&b.label.to_lowercase())
+                    .then_with(|| a.label.cmp(&b.label)),
+            }
+        })
+    });
 }
 
 /// A list on screen: its items, filter, selection and sort.
@@ -136,7 +144,10 @@ impl ListView {
         let f = self.filter.to_lowercase();
         self.items
             .iter()
-            .filter(|i| f.is_empty() || i.label.to_lowercase().contains(&f))
+            .filter(|i| match i.kind {
+                ItemKind::Create(_) => f.is_empty(),
+                _ => f.is_empty() || i.label.to_lowercase().contains(&f),
+            })
             .collect()
     }
 
@@ -256,5 +267,32 @@ mod tests {
         v.move_by(1); // "c"
         v.toggle_sort();
         assert_eq!(v.current().unwrap().label, "c");
+    }
+
+    #[test]
+    fn create_entries_stay_first_and_hide_while_filtering() {
+        let new = |i, l: &str| Item {
+            label: l.into(),
+            path: None,
+            kind: ItemKind::Create(i),
+            modified: None,
+            note: String::new(),
+        };
+        let items = vec![
+            item("b", 1),
+            new(0, "New file..."),
+            item("a", 2),
+            new(1, "New folder..."),
+        ];
+        let mut v = ListView::new(items, Sort::Name);
+        let labels = |v: &ListView| {
+            v.visible()
+                .iter()
+                .map(|i| i.label.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(labels(&v), ["New file...", "New folder...", "a", "b"]);
+        v.type_filter("new");
+        assert!(labels(&v).is_empty());
     }
 }

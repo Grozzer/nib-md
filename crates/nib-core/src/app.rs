@@ -88,6 +88,27 @@ pub struct Prompt {
     pub cancel: Choice,
 }
 
+/// What the bottom line shows while writing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BottomLine {
+    Hidden,
+    /// Folder / file, words, save state, time.
+    Status,
+    /// The open file's full path (or the writing folder's).
+    Path,
+}
+
+impl BottomLine {
+    /// Ctrl+Shift+Space: status bar, then path, then nothing.
+    fn next(self) -> Self {
+        match self {
+            BottomLine::Hidden => BottomLine::Status,
+            BottomLine::Status => BottomLine::Path,
+            BottomLine::Path => BottomLine::Hidden,
+        }
+    }
+}
+
 /// The find prompt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Find {
@@ -107,7 +128,8 @@ pub struct App {
     rows: usize,
     settings: Settings,
     config: ConfigFile,
-    show_status: bool,
+    /// What the bottom line shows while writing (Ctrl+Shift+Space cycles).
+    bottom_line: BottomLine,
     prompt: Option<Prompt>,
     /// Look at the file on disk at this time (after a change notification).
     check_at: Option<u64>,
@@ -160,7 +182,7 @@ impl App {
             rows: 24,
             settings: Settings::default(),
             config: ConfigFile::default(),
-            show_status: false,
+            bottom_line: BottomLine::Hidden,
             prompt: None,
             check_at: None,
             words: (u64::MAX, 0),
@@ -297,7 +319,11 @@ impl App {
         let (settings, file, problem) = config::load(text);
         self.settings = settings;
         self.config = file;
-        self.show_status = settings.status_bar;
+        self.bottom_line = if settings.status_bar {
+            BottomLine::Status
+        } else {
+            BottomLine::Hidden
+        };
         if problem.is_some() {
             self.notice = problem;
         }
@@ -371,7 +397,7 @@ impl App {
         if let Some(t) = self.check_at {
             consider(t);
         }
-        if self.show_status {
+        if self.bottom_line == BottomLine::Status {
             // Keep the clock right: wake at the next minute.
             let s = self.now.local.second as u64;
             consider(self.now.ms + (60 - s.min(59)) * 1000);
@@ -532,7 +558,7 @@ impl App {
             }
             (Char('q'), _) => self.quit(),
             (Space, true) => {
-                self.show_status = !self.show_status;
+                self.bottom_line = self.bottom_line.next();
                 Vec::new()
             }
             (Char('=') | Char('+'), _) => self.change_text_size(1),
@@ -963,7 +989,7 @@ impl App {
 
     fn count_words(&mut self) {
         let v = self.doc.editor.version();
-        if self.show_status && self.words.0 != v {
+        if self.bottom_line == BottomLine::Status && self.words.0 != v {
             self.words = (v, count_words(self.doc.editor.rope()));
         }
     }
@@ -993,6 +1019,27 @@ impl App {
             self.save_state().label(),
             self.now.local.clock()
         )
+    }
+
+    /// The open file's full path, or the writing folder's, shortened from the
+    /// left to fit `width` so the name stays visible.
+    pub fn path_line(&self, width: usize) -> String {
+        let path = self
+            .doc
+            .path()
+            .map(Path::to_path_buf)
+            .or_else(|| self.root.clone())
+            .or_else(|| self.state.library.clone());
+        let Some(path) = path else {
+            return "No file and no writing folder yet.".into();
+        };
+        let full = path.to_string_lossy().into_owned();
+        let chars: Vec<char> = full.chars().collect();
+        if chars.len() <= width || width < 2 {
+            return full;
+        }
+        let tail: String = chars[chars.len() - (width - 1)..].iter().collect();
+        format!("…{tail}")
     }
 
     /// Draw the current screen into a grid of `cols` x `rows` cells. Call after
@@ -1046,8 +1093,10 @@ impl App {
         let state = self.save_state();
         let left = if let Some(n) = &self.notice {
             Some(n.clone())
-        } else if self.show_status {
+        } else if self.bottom_line == BottomLine::Status {
             Some(self.status_line())
+        } else if self.bottom_line == BottomLine::Path {
+            Some(self.path_line(area.width))
         } else if state == SaveState::ReadOnly {
             Some("Read-only: this file is not UTF-8 text.".into())
         } else {
