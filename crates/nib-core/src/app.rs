@@ -824,12 +824,30 @@ impl App {
             return Vec::new();
         }
         match (k.key, k.ctrl, k.shift) {
-            (Enter, false, _) if writable => ed.insert_newline(),
+            (Enter, false, _) if writable => {
+                // In a list, Enter starts the next item or ends the list.
+                if !ed.enter_in_list() {
+                    ed.insert_newline();
+                }
+            }
             (Backspace, false, _) if writable => ed.backspace(),
             (Backspace, true, _) if writable => ed.delete_word_left(),
             (Delete, false, _) if writable => ed.delete(),
             (Delete, true, _) if writable => ed.delete_word_right(),
-            (Tab, false, false) if writable => ed.insert("    "),
+            (Tab, false, false) if writable => {
+                // Tab indents a list item; elsewhere it inserts four spaces.
+                if !ed.indent_list(false) {
+                    ed.insert("    ");
+                }
+            }
+            (Tab, false, true) if writable => {
+                ed.indent_list(true);
+            }
+            (Char('b'), true, _) if writable => ed.toggle_wrap("**"),
+            (Char('i'), true, _) if writable => ed.toggle_wrap("*"),
+            (Enter, true, _) if writable => {
+                ed.toggle_task();
+            }
             (Escape, ..) => {
                 // Esc clears a selection first, then opens the menu.
                 if ed.selection().is_some() {

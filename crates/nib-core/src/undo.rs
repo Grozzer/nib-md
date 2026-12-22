@@ -87,6 +87,14 @@ impl History {
         self.open = false;
     }
 
+    /// Correct where the selection ends up after the last step (for edits
+    /// that put the cursor somewhere other than after the new text).
+    pub fn set_last_after(&mut self, after: Selection) {
+        if let Some(g) = self.undo.last_mut() {
+            g.after = after;
+        }
+    }
+
     pub fn clear(&mut self) {
         *self = History::default();
     }

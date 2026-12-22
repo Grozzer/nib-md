@@ -6,7 +6,10 @@ use std::ops::Range;
 use ropey::Rope;
 use unicode_segmentation::UnicodeSegmentation;
 
+use std::cell::RefCell;
+
 use crate::grid::{Grid, Style};
+use crate::markdown::{self, Block};
 use crate::text::{self, grapheme_width};
 use crate::undo::{Edit, EditKind, History, Selection};
 use crate::wrap::Wrapped;
@@ -57,6 +60,9 @@ pub struct Editor {
     history: History,
     /// Time of the current input, for grouping undo steps.
     now_ms: u64,
+    /// Fence and front matter state at the start of each line, worked out as
+    /// far as needed and cut back when a line changes.
+    blocks: RefCell<Vec<Block>>,
 }
 
 impl Editor {
@@ -74,6 +80,7 @@ impl Editor {
             version: 0,
             history: History::default(),
             now_ms: 0,
+            blocks: RefCell::new(vec![Block::Normal]),
         }
     }
 
@@ -100,6 +107,7 @@ impl Editor {
         let pos = self.rope.line_to_char(line) + col.min(len);
         self.version += 1;
         self.history.clear();
+        *self.blocks.get_mut() = vec![Block::Normal];
         self.set_cursor(pos);
     }
 
@@ -197,6 +205,7 @@ impl Editor {
             return;
         }
         let before = self.selection_state();
+        self.restyle_from(range.start);
         let removed = self.rope.slice(range.clone()).to_string();
         self.rope.remove(range.clone());
         self.rope.insert(range.start, text);
@@ -297,11 +306,201 @@ impl Editor {
         self.ensure_visible();
     }
 
+    // ----- Markdown typing help -----
+
+    /// The cursor's line: its number, first char and text.
+    fn cursor_line(&self) -> (usize, usize, String) {
+        let line = self.rope.char_to_line(self.cursor);
+        (
+            line,
+            self.line_start(line),
+            text::line_content(&self.rope, line),
+        )
+    }
+
+    /// Replace `range` as one undo step, then put the cursor and selection
+    /// where given.
+    fn replace_then(
+        &mut self,
+        range: Range<usize>,
+        text: &str,
+        cursor: usize,
+        anchor: Option<usize>,
+    ) {
+        self.history.close();
+        self.replace(range, text, EditKind::Other);
+        self.history.close();
+        self.cursor = self.snap(cursor);
+        self.anchor = anchor;
+        self.history.set_last_after((self.cursor, self.anchor));
+        self.ensure_visible();
+    }
+
+    /// Enter in a list item starts the next one (numbers go up, tasks start
+    /// unticked); Enter on an empty item ends the list. Returns false if the
+    /// cursor is not in a list item's text, for a plain Enter.
+    pub fn enter_in_list(&mut self) -> bool {
+        if self.selection().is_some() {
+            return false;
+        }
+        let (line, start, content) = self.cursor_line();
+        if self.block_at(line) != Block::Normal {
+            return false;
+        }
+        let Some(item) = markdown::list_item(&content) else {
+            return false;
+        };
+        let byte = text::byte_of_char(&content, self.cursor - start);
+        if byte < item.text_start {
+            return false;
+        }
+        let end = start + content.chars().count();
+        if content[item.text_start..].trim().is_empty() {
+            // An empty item: end the list by clearing the marker.
+            self.replace_then(start..end, "", start, None);
+            return true;
+        }
+        let marker = match item.number {
+            Some(n) => format!("{}{}", n + 1, item.marker.chars().last().unwrap_or('.')),
+            None => item.marker.clone(),
+        };
+        let mut next = format!("{}{}{marker} ", self.newline, " ".repeat(item.indent));
+        if item.task.is_some() {
+            next.push_str("[ ] ");
+        }
+        let at = self.cursor;
+        let after = at + next.chars().count();
+        self.replace_then(at..at, &next, after, None);
+        true
+    }
+
+    /// Tab and Shift+Tab on a list item indent or outdent it by its marker's
+    /// width. Returns false if the cursor is not on a list item.
+    pub fn indent_list(&mut self, outdent: bool) -> bool {
+        if self.selection().is_some() {
+            return false;
+        }
+        let (line, start, content) = self.cursor_line();
+        if self.block_at(line) != Block::Normal {
+            return false;
+        }
+        let Some(item) = markdown::list_item(&content) else {
+            return false;
+        };
+        let w = item.marker_width();
+        let cursor = self.cursor;
+        if outdent {
+            let n = item.indent.min(w);
+            if n > 0 {
+                self.replace_then(
+                    start..start + n,
+                    "",
+                    cursor.saturating_sub(n).max(start),
+                    None,
+                );
+            }
+        } else {
+            self.replace_then(start..start, &" ".repeat(w), cursor + w, None);
+        }
+        true
+    }
+
+    /// Ctrl+B (`**`) and Ctrl+I (`*`): wrap the selection in the marker, or
+    /// unwrap it if it is already wrapped. With no selection, put a pair of
+    /// markers at the cursor and the cursor between them.
+    pub fn toggle_wrap(&mut self, marker: &str) {
+        let m = marker.chars().count();
+        let Some(sel) = self.selection() else {
+            let at = self.cursor;
+            self.replace_then(at..at, &format!("{marker}{marker}"), at + m, None);
+            return;
+        };
+        let text = self.rope.slice(sel.clone()).to_string();
+        let star = marker.starts_with('*');
+        // How many marker characters sit at each end, inside and outside.
+        let run = |s: &mut dyn Iterator<Item = char>| s.take_while(|c| *c == '*').count();
+        let has = |lead: usize, trail: usize| {
+            if star && m == 1 {
+                lead % 2 == 1 && trail % 2 == 1
+            } else if star {
+                lead >= 2 && trail >= 2
+            } else {
+                false
+            }
+        };
+        let inner_lead = run(&mut text.chars());
+        let inner_trail = run(&mut text.chars().rev());
+        let before: String = self
+            .rope
+            .slice(sel.start.saturating_sub(3)..sel.start)
+            .to_string();
+        let after_end = (sel.end + 3).min(self.rope.len_chars());
+        let after: String = self.rope.slice(sel.end..after_end).to_string();
+        let outer_lead = run(&mut before.chars().rev());
+        let outer_trail = run(&mut after.chars());
+        let len = text.chars().count();
+        if len >= 2 * m && has(inner_lead, inner_trail) {
+            // **text** selected: take the markers off.
+            let inner: String = text.chars().skip(m).take(len - 2 * m).collect();
+            let start = sel.start;
+            let end = start + inner.chars().count();
+            self.replace_then(sel, &inner, end, Some(start));
+        } else if has(outer_lead, outer_trail) {
+            // text selected inside **...**: take the markers off.
+            let start = sel.start - m;
+            self.replace_then(start..sel.end + m, &text, start + len, Some(start));
+        } else {
+            let start = sel.start + m;
+            self.replace_then(
+                sel,
+                &format!("{marker}{text}{marker}"),
+                start + len,
+                Some(start),
+            );
+        }
+    }
+
+    /// Ctrl+Enter: tick or untick the task on the cursor's line. A list item
+    /// without a box becomes a task. Returns false if the line is not a list
+    /// item.
+    pub fn toggle_task(&mut self) -> bool {
+        let (line, start, content) = self.cursor_line();
+        if self.block_at(line) != Block::Normal {
+            return false;
+        }
+        let Some(item) = markdown::list_item(&content) else {
+            return false;
+        };
+        let cursor = self.cursor;
+        let box_at = item.indent + item.marker.len() + 1;
+        match item.task {
+            Some(checked) => {
+                let at = start + text::chars_before(&content, box_at.min(content.len()));
+                let new = if checked { "[ ]" } else { "[x]" };
+                self.replace_then(at..at + 3, new, cursor, None);
+            }
+            None => {
+                let at = start + text::chars_before(&content, item.text_start);
+                if content.len() == item.indent + item.marker.len() {
+                    // "-" alone: add the space too.
+                    self.replace_then(at..at, " [ ] ", cursor + 5, None);
+                } else {
+                    let new_cursor = if cursor >= at { cursor + 4 } else { cursor };
+                    self.replace_then(at..at, "[ ] ", new_cursor, None);
+                }
+            }
+        }
+        true
+    }
+
     /// Undo the last step. Returns false if there was nothing to undo.
     pub fn undo(&mut self) -> bool {
         let Some(g) = self.history.take_undo() else {
             return false;
         };
+        if let Some(first) = g.edits.iter().map(|e| e.at).min() {
+            self.restyle_from(first);
+        }
         for e in g.edits.iter().rev() {
             let end = e.at + e.inserted.chars().count();
             self.rope.remove(e.at..end);
@@ -317,6 +516,9 @@ impl Editor {
         let Some(g) = self.history.take_redo() else {
             return false;
         };
+        if let Some(first) = g.edits.iter().map(|e| e.at).min() {
+            self.restyle_from(first);
+        }
         for e in &g.edits {
             let end = e.at + e.removed.chars().count();
             self.rope.remove(e.at..end);
@@ -549,7 +751,29 @@ impl Editor {
     }
 
     fn wrapped(&self, line: usize) -> Wrapped {
-        Wrapped::new(text::line_content(&self.rope, line), self.width)
+        let content = text::line_content(&self.rope, line);
+        let indent = markdown::hanging_indent(&content, self.block_at(line));
+        Wrapped::with_indent(content, self.width, indent)
+    }
+
+    /// The fence or front matter state at the start of `line`, from the cache,
+    /// extending it as far as needed.
+    pub fn block_at(&self, line: usize) -> Block {
+        let mut blocks = self.blocks.borrow_mut();
+        while blocks.len() <= line {
+            let i = blocks.len() - 1;
+            let prev = blocks[i];
+            let content = text::line_content(&self.rope, i);
+            blocks.push(markdown::next_block(prev, &content, i == 0));
+        }
+        blocks[line]
+    }
+
+    /// The text changed at char `pos`: block states from its line on must be
+    /// worked out again.
+    fn restyle_from(&mut self, pos: usize) {
+        let line = self.rope.char_to_line(pos.min(self.rope.len_chars()));
+        self.blocks.get_mut().truncate(line + 1);
     }
 
     fn rows_in(&self, line: usize) -> usize {
@@ -666,6 +890,8 @@ impl Editor {
         let sel = self.selection().unwrap_or(0..0);
         let mut v = self.top;
         let mut wrapped = self.wrapped(v.line);
+        let mut styles: Vec<Style> = Vec::new();
+        let mut styled_line = None;
         for screen_row in 0..self.height {
             if screen_row > 0 {
                 match self.step_down(v) {
@@ -680,16 +906,25 @@ impl Editor {
             }
             let y = top_row + screen_row;
             let range = wrapped.rows[v.row].clone();
+            if styled_line != Some(v.line) {
+                styles = markdown::style_line(&wrapped.content, self.block_at(v.line), v.line == 0);
+                styled_line = Some(v.line);
+            }
             let mut pos =
                 self.line_start(v.line) + text::chars_before(&wrapped.content, range.start);
-            let mut x = 0;
-            for g in wrapped.content[range].graphemes(true) {
+            let mut x = wrapped.row_offset(v.row);
+            for (b, g) in wrapped.content[range.clone()].grapheme_indices(true) {
                 let w = grapheme_width(g);
                 if x + w > self.width {
                     break;
                 }
+                let style = styles.get(range.start + b).copied().unwrap_or_default();
                 if g != "\t" {
-                    grid.put(left + x, y, g, w, Style::default());
+                    grid.put(left + x, y, g, w, style);
+                } else if style.code {
+                    for i in 0..w {
+                        grid.put(left + x + i, y, " ", 1, style);
+                    }
                 }
                 if sel.contains(&pos) {
                     for i in 0..w {

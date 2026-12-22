@@ -2,7 +2,7 @@
 
 A small, keyboard-only writing app for Markdown files. It runs on Windows, Linux (including 64-bit Raspberry Pi OS) and macOS.
 
-**Status: milestone 4 of 6.** Choose a writing folder, browse its folders and files, create, rename and delete them, and write with selection, copy and paste, undo, find and the mouse. Your work is saved safely (see below). Markdown styling and the Settings screen come next.
+**Status: milestone 5 of 6.** Choose a writing folder, browse its folders and files, create, rename and delete them, and write Markdown with styling, list help, selection, copy and paste, undo, find and the mouse. Your work is saved safely (see below). The Settings screen and themes come next.
 
 ## Build and run
 
@@ -40,6 +40,17 @@ On Linux (including Raspberry Pi OS) you also need the windowing and folder-pick
 The mouse places the cursor (Shift+click or drag to select) and the wheel scrolls.
 
 On macOS use Cmd instead of Ctrl, Option+Left/Right to move by word (Option+Backspace / Delete for whole words), Cmd+Left/Right for the start and end of a line, Cmd+Shift+Space for the status bar, and Cmd+Ctrl+F for full screen.
+
+## Markdown
+
+The text on screen is exactly the text in the file: markers such as `#`, `**` and `-` stay visible, just dimmed. Headings are bold, `**bold**` is bold, `*italic*` is underlined (the pixel font has no italic), `~~struck~~` is struck through, code has a shaded background, quotes are dim, links are underlined with the address dimmed, and ticked tasks are dimmed. Wrapped list items line up with their text.
+
+| Key | Action |
+|---|---|
+| Enter in a list | Start the next item (numbers count up, tasks start unticked); on an empty item, end the list |
+| Tab / Shift+Tab in a list | Indent / outdent the item |
+| Ctrl+B / Ctrl+I | Wrap or unwrap the selection in `**` / `*` |
+| Ctrl+Enter | Tick or untick a task (a plain list item becomes a task) |
 
 ## Folders and files
 

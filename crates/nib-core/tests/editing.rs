@@ -271,13 +271,25 @@ fn thousands_of_random_edits_all_undo_exactly() {
         for i in 0..3_000u64 {
             ed.set_now(i * 400);
             let before = ed.text();
-            match rng.below(10) {
+            match rng.below(14) {
                 0..=2 => ed.insert(pieces[rng.below(pieces.len() as u64) as usize]),
                 3 => ed.backspace(),
                 4 => ed.delete(),
                 5 => ed.delete_word_left(),
                 6 => ed.delete_word_right(),
                 7 => ed.paste("pasted\nlines"),
+                8 => ed.toggle_wrap(if rng.below(2) == 0 { "*" } else { "**" }),
+                9 => {
+                    if !ed.enter_in_list() {
+                        ed.insert_newline();
+                    }
+                }
+                10 => {
+                    ed.indent_list(rng.below(2) == 0);
+                }
+                11 => {
+                    ed.toggle_task();
+                }
                 _ => ed.move_cursor(
                     motions[rng.below(motions.len() as u64) as usize],
                     rng.below(2) == 0,

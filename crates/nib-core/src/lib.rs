@@ -10,6 +10,7 @@ pub mod editor;
 pub mod grid;
 pub mod input;
 pub mod listing;
+pub mod markdown;
 pub mod names;
 pub mod recovery;
 pub mod state;
